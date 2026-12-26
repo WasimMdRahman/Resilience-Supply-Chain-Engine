@@ -164,21 +164,27 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Full-Screen Welcome Section (200px side margins on desktop, Left Copy + Right Globe, One-Scroll) */}
+      {/* Full-Screen Welcome Section (200px side margins, 100px bottom padding, bottom-anchored copy + large Globe) */}
       <section
         ref={heroRef}
-        className="w-full min-h-[calc(100vh-56px)] px-6 md:px-16 xl:px-[200px] border-b border-zinc-900 flex flex-col justify-between py-12"
+        className="relative w-full min-h-[calc(100vh-56px)] px-6 md:px-16 xl:px-[200px] pt-10 pb-[100px] border-b border-zinc-900 flex flex-col justify-end"
       >
-        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
-          {/* Left: Heading, Subtext, Actions */}
-          <div className="lg:col-span-7">
-            <div className="text-[11px] font-mono text-zinc-500 tracking-[0.12em] uppercase mb-5">
-              Supply Chain Operations Console
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-10 items-end">
+          {/* Left: Bottom-Anchored RESILIENCE OS Lockup, Heading, Subtext, Actions */}
+          <div className="lg:col-span-6">
+            {/* Refined Monochrome Brand Display Lockup */}
+            <div className="inline-flex items-center gap-3 mb-6">
+              <span className="w-2.5 h-2.5 rotate-45 border border-white/80 bg-white/10" />
+              <span className="text-sm sm:text-base font-mono font-semibold tracking-[0.28em] uppercase bg-gradient-to-r from-white via-zinc-200 to-zinc-500 bg-clip-text text-transparent">
+                RESILIENCE OS
+              </span>
+              <span className="h-px w-10 bg-zinc-800" />
             </div>
-            <h1 className="text-4xl sm:text-5xl xl:text-[58px] font-semibold text-white tracking-[-0.03em] leading-[1.05]">
+
+            <h1 className="text-4xl sm:text-5xl xl:text-[56px] font-semibold text-white tracking-[-0.03em] leading-[1.05]">
               Stop stockouts before they hit.
             </h1>
-            <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-xl">
+            <p className="mt-5 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-lg">
               Connect Shopify, Google Sheets, or CSV. Map factories and shipping hubs, forecast
               delays with XGBoost and SHAP, and rank recovery plans by net margin protected.
             </p>
@@ -190,7 +196,7 @@ export default function LandingPage() {
               </p>
             )}
 
-            <div className="mt-9 flex flex-wrap items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-3">
               <button
                 onClick={handleDemo}
                 disabled={demoLoading}
@@ -208,14 +214,14 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Right: Live Rotating Monochrome Globe */}
-          <div className="lg:col-span-5 flex items-center justify-center lg:justify-end">
+          {/* Right: Enlarged Interactive Monochrome Globe */}
+          <div className="lg:col-span-6 flex items-center justify-center lg:justify-end">
             <MonochromeGlobe />
           </div>
         </div>
 
-        {/* Subtle Scroll Indicator */}
-        <div className="pt-6 flex items-center justify-center">
+        {/* Subtle Scroll Indicator pinned neatly inside the bottom margin */}
+        <div className="absolute bottom-7 left-1/2 -translate-x-1/2">
           <button
             type="button"
             onClick={() =>

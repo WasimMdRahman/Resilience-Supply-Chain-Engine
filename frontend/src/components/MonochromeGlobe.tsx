@@ -146,14 +146,14 @@ export default function MonochromeGlobe() {
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const size = 500;
+    const size = 640;
     canvas.width = size * dpr;
     canvas.height = size * dpr;
     ctx.scale(dpr, dpr);
 
     const cx = size / 2;
     const cy = size / 2;
-    const radius = 198;
+    const radius = 264;
 
     // Generate dense Fibonacci sphere and filter to real Earth continents
     const totalSamples = 3200;
@@ -387,8 +387,8 @@ export default function MonochromeGlobe() {
 
   const toCanvasCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
-    const scaleX = 500 / rect.width;
-    const scaleY = 500 / rect.height;
+    const scaleX = 640 / rect.width;
+    const scaleY = 640 / rect.height;
     return {
       x: (e.clientX - rect.left) * scaleX,
       y: (e.clientY - rect.top) * scaleY,
@@ -440,7 +440,7 @@ export default function MonochromeGlobe() {
   };
 
   return (
-    <div className="relative flex items-center justify-center w-full max-w-[500px] aspect-square select-none">
+    <div className="relative flex items-center justify-center w-full max-w-[640px] aspect-square select-none">
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
@@ -455,8 +455,8 @@ export default function MonochromeGlobe() {
         <div
           className="pointer-events-none absolute z-20 px-3 py-2 rounded-md bg-[#0A0A0A]/95 border border-zinc-800 shadow-2xl text-[11px] whitespace-nowrap"
           style={{
-            left: `${Math.min(72, Math.max(12, (hoveredHub.x / 500) * 100))}%`,
-            top: `${Math.max(8, (hoveredHub.y / 500) * 100 - 14)}%`,
+            left: `${Math.min(72, Math.max(12, (hoveredHub.x / 640) * 100))}%`,
+            top: `${Math.max(8, (hoveredHub.y / 640) * 100 - 12)}%`,
             transform: "translate(-50%, -100%)",
           }}
         >
