@@ -242,12 +242,14 @@ export default function LandingPage() {
 
       {/* Problem Statement */}
       <section ref={nextSectionRef} id="problem" className="w-full px-6 md:px-16 xl:px-[200px] py-24 border-b border-zinc-900">
-        <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
-          The Problem
+        <div className="text-center mb-12">
+          <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
+            The Problem
+          </div>
+          <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+            Why modern supply chains break silently.
+          </h2>
         </div>
-        <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight mb-12">
-          Why modern supply chains break silently.
-        </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
           <div>
             <div className="text-xs font-mono text-zinc-600 mb-3">01</div>
@@ -278,7 +280,7 @@ export default function LandingPage() {
 
       {/* Workflow — Alternating Vertical Timeline adjusted cleanly to 200px side margins */}
       <section id="workflow" className="w-full px-6 md:px-16 xl:px-[200px] py-24 border-b border-zinc-900 overflow-x-clip">
-        <div className="mb-16">
+        <div className="text-center mb-16">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
             Workflow
           </div>
@@ -351,12 +353,14 @@ export default function LandingPage() {
       <main className="w-full px-6 md:px-16 xl:px-[200px]">
         {/* Capabilities */}
         <section id="capabilities" className="py-20 border-b border-zinc-900">
-          <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
-            Capabilities
+          <div className="text-center mb-12">
+            <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
+              Capabilities
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+              Engineered for operational clarity.
+            </h2>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight mb-12">
-            Engineered for operational clarity.
-          </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-16">
             {[
@@ -395,12 +399,14 @@ export default function LandingPage() {
 
         {/* Use Cases */}
         <section id="use-cases" className="py-20 border-b border-zinc-900">
-          <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
-            Use Cases
+          <div className="text-center mb-10">
+            <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
+              Use Cases
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+              Built for lean supply chain teams.
+            </h2>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight mb-10">
-            Built for lean supply chain teams.
-          </h2>
 
           <div className="divide-y divide-zinc-900 border-t border-b border-zinc-900">
             {[
@@ -434,12 +440,14 @@ export default function LandingPage() {
 
         {/* Pricing */}
         <section id="pricing" className="py-20 border-b border-zinc-900">
-          <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
-            Pricing
+          <div className="text-center mb-12">
+            <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
+              Pricing
+            </div>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+              Transparent plans as your catalog grows.
+            </h2>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight mb-12">
-            Transparent plans as your catalog grows.
-          </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 border border-zinc-800 rounded-lg overflow-hidden divide-y md:divide-y-0 md:divide-x divide-zinc-800">
             {[

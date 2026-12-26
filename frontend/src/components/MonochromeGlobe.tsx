@@ -239,13 +239,13 @@ export default function MonochromeGlobe() {
         ctx.stroke();
       });
 
-      // Real continent dots (~1px gap at front hemisphere)
+      // Real continent micro-dots (~1px radius crisp halftone)
       for (const pt of landPoints) {
         const p = project(pt, state.rotY, state.rotX);
         if (p.z < -15) continue;
         const depth = Math.max(0, (p.z + 15) / (radius + 15));
-        const alpha = 0.14 + depth * 0.72;
-        const r = 1.55 + depth * 1.05;
+        const alpha = 0.16 + depth * 0.74;
+        const r = 0.65 + depth * 0.45;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(228, 228, 231, ${alpha.toFixed(3)})`;
