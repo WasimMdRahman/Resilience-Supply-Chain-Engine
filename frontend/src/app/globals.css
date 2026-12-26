@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background-color: #000000;
+  color: #e4e4e7;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+/* Native dark selects on Windows/Chrome */
+select,
+select option {
+  background-color: #0a0a0a;
+  color: #e4e4e7;
+}
+
+/* Monochrome range sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: #27272a;
+  outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  cursor: pointer;
+}
+
+/* Minimal dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #000000;
+}
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* React Flow monochrome controls */
+.react-flow__controls {
+  background: #0a0a0a !important;
+  border: 1px solid #27272a !important;
+  border-radius: 6px !important;
+  overflow: hidden;
+}
+.react-flow__controls-button {
+  background: #0a0a0a !important;
+  border-bottom: 1px solid #27272a !important;
+  fill: #a1a1aa !important;
+}
+.react-flow__controls-button:hover {
+  background: #18181b !important;
+  fill: #ffffff !important;
+}
+.react-flow__attribution {
+  display: none !important;
+}
+
+/* Monochrome Leaflet popups & tooltips */
+.dark-map-popup .leaflet-popup-content-wrapper {
+  background: #0a0a0a !important;
+  color: #e4e4e7 !important;
+  border: 1px solid #27272a !important;
+  border-radius: 6px !important;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.75) !important;
+}
+.dark-map-popup .leaflet-popup-tip {
+  background: #0a0a0a !important;
+}
+.dark-map-tooltip {
+  background: #0a0a0a !important;
+  color: #e4e4e7 !important;
+  border: 1px solid #27272a !important;
+  font-size: 11px !important;
+  font-family: monospace !important;
+}
+.leaflet-container {
+  background: #050505 !important;
+}
+.dark-world-tiles {
+  filter: grayscale(100%) invert(100%) brightness(82%) contrast(98%);
+}

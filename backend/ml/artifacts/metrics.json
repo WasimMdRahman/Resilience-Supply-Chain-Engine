@@ -1,0 +1,8 @@
+{
+  "nlp_samples": 600,
+  "nlp_category_accuracy": 1.0,
+  "nlp_severity_mae": 0.314,
+  "delay_samples": 4500,
+  "delay_xgb_mae_days": 0.799,
+  "delay_xgb_r2": 0.9795
+}

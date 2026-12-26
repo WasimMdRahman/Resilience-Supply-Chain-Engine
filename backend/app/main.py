@@ -1,0 +1,631 @@
+"""Resilience OS FastAPI Application — Locked v1 Backend."""
+
+import json
+from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import PlainTextResponse
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from .auth import create_access_token, get_current_user, hash_password, verify_password
+from .config import ALLOWED_ORIGINS, DATABASE_URL
+from .csv_utils import SAMPLE_CSV, SAMPLE_INDIA_CSV, import_store_csv
+from .database import Base, engine, get_db
+from .demo_data import DEMO_SKUS, clear_demo_data, seed_demo_store
+from .graph_engine import build_supply_chain_graph
+from .integrations_engine import serialize_integration, sync_google_sheets, sync_shopify_store
+from .ml_service import ml_service
+from .models import ApprovedPlaybook, DisruptionAlert, Product, ShippingRoute, SimulationRun, Supplier, SyncIntegration, User
+from .radar_engine import scan_live_disruptions
+from .schemas import (
+    AlertOut,
+    ApprovePlaybookRequest,
+    AuthResponse,
+    CustomHeadlineClassifyRequest,
+    GoogleSheetsSyncRequest,
+    LoginRequest,
+    OperationModeUpdate,
+    PlaybookOut,
+    ProductCreate,
+    ProductOut,
+    ProductUpdate,
+    RegisterRequest,
+    ShopifySyncRequest,
+    SimulationRequest,
+    SimulationSummaryOut,
+    SupplierCreate,
+    SupplierOut,
+    UserOut,
+)
+from .simulator_engine import run_simulation
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Resilience OS API", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(dict.fromkeys(ALLOWED_ORIGINS)),
+    allow_origin_regex=r"https://.*\.pages\.dev",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def startup_event():
+    # Lightweight safe migration for existing local SQLite databases (PostgreSQL uses create_all cleanly)
+    if DATABASE_URL.startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = [row[1] for row in conn.execute(text("PRAGMA table_info(users)")).fetchall()]
+            if "operation_scope" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN operation_scope VARCHAR(24) NOT NULL DEFAULT 'global'"))
+            if "operation_country" not in cols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN operation_country VARCHAR(120)"))
+    ml_service.load()
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "ml_models_loaded": ml_service._loaded, "ml_metrics": ml_service.metrics}
+
+
+# ==========================
+# 1. AUTH & DEMO ACCESS
+# ==========================
+@app.post("/api/auth/register", response_model=AuthResponse)
+def register(req: RegisterRequest, db: Session = Depends(get_db)):
+    existing = db.query(User).filter(User.email == req.email.lower()).first()
+    if existing:
+        raise HTTPException(status_code=400, detail="An account with this email already exists.")
+    user = User(
+        email=req.email.lower(),
+        full_name=req.full_name.strip(),
+        store_name=req.store_name.strip() or "My D2C Store",
+        password_hash=hash_password(req.password),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    token = create_access_token(user.id, user.email)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@app.post("/api/auth/login", response_model=AuthResponse)
+def login(req: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(User).filter(User.email == req.email.lower()).first()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    token = create_access_token(user.id, user.email)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@app.post("/api/auth/demo-login", response_model=AuthResponse)
+def demo_login(db: Session = Depends(get_db)):
+    """1-click instant demo account. Seeds demo data ONLY on initial creation — never overwrites real data."""
+    demo_email = "demo@resilienceos.app"
+    user = db.query(User).filter(User.email == demo_email).first()
+    if not user:
+        user = User(
+            email=demo_email,
+            full_name="Alex Rivera",
+            store_name="AeroPeak D2C Gear",
+            password_hash=hash_password("demo123456"),
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        seed_demo_store(db, user)
+
+    token = create_access_token(user.id, user.email)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@app.patch("/api/store/operation-mode", response_model=UserOut)
+def update_operation_mode(
+    req: OperationModeUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user.operation_scope = req.operation_scope
+    user.operation_country = req.operation_country.strip() if req.operation_scope == "country" and req.operation_country else None
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@app.get("/api/auth/me", response_model=UserOut)
+def me(user: User = Depends(get_current_user)):
+    return UserOut.model_validate(user)
+
+
+# ==========================
+# 2. STORE DATA & CSV SETUP
+# ==========================
+@app.post("/api/store/load-demo")
+def load_demo(
+    force: bool = False,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    # Protect real user data from accidental overwrite unless explicitly confirmed (force=true)
+    existing_products = db.query(Product).filter(Product.user_id == user.id).all()
+    has_real_data = any(p.sku not in DEMO_SKUS for p in existing_products)
+    if has_real_data and not force:
+        raise HTTPException(
+            status_code=409,
+            detail="Your store contains real data. Demo data will not overwrite it unless explicitly forced.",
+        )
+    summary = seed_demo_store(db, user)
+    return {"message": "Demo store loaded successfully.", "summary": summary}
+
+
+@app.post("/api/store/clear-demo")
+def clear_demo(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return clear_demo_data(db, user)
+
+
+@app.get("/api/store/csv-template", response_class=PlainTextResponse)
+def get_csv_template(scope: str = "global"):
+    if scope.lower() == "india":
+        return SAMPLE_INDIA_CSV
+    return SAMPLE_CSV
+
+
+@app.post("/api/store/import-csv")
+async def upload_csv(
+    file: UploadFile = File(...),
+    replace_existing: bool = True,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    content = (await file.read()).decode("utf-8", errors="replace")
+    try:
+        result = import_store_csv(db, user, content, replace_existing=replace_existing)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"message": "Store CSV imported successfully.", **result}
+
+
+@app.get("/api/store/suppliers", response_model=list[SupplierOut])
+def list_suppliers(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return db.query(Supplier).filter(Supplier.user_id == user.id).all()
+
+
+@app.post("/api/store/suppliers", response_model=SupplierOut)
+def create_supplier(req: SupplierCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    sup = Supplier(
+        user_id=user.id,
+        name=req.name,
+        country=req.country,
+        city=req.city,
+        port_name=req.port_name,
+        latitude=req.latitude,
+        longitude=req.longitude,
+        lead_time_days=req.lead_time_days,
+        reliability_score=req.reliability_score,
+        is_backup=req.is_backup,
+        unit_cost_multiplier=req.unit_cost_multiplier,
+    )
+    db.add(sup)
+    db.flush()
+    route = ShippingRoute(
+        user_id=user.id,
+        supplier_id=sup.id,
+        origin_port=req.port_name,
+        destination_port=req.destination_port,
+        transport_mode=req.transport_mode,
+        transit_days=req.transit_days,
+        sea_freight_cost_per_unit=req.sea_freight_cost_per_unit,
+        air_freight_cost_per_unit=req.air_freight_cost_per_unit,
+        congestion_index=req.congestion_index,
+    )
+    db.add(route)
+    db.commit()
+    db.refresh(sup)
+    return sup
+
+
+@app.get("/api/store/products", response_model=list[ProductOut])
+def list_products(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return db.query(Product).filter(Product.user_id == user.id).all()
+
+
+@app.post("/api/store/products", response_model=ProductOut)
+def create_product(req: ProductCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    prod = Product(user_id=user.id, **req.model_dump())
+    db.add(prod)
+    db.commit()
+    db.refresh(prod)
+    return prod
+
+
+@app.patch("/api/store/products/{product_id}", response_model=ProductOut)
+def update_product(
+    product_id: int,
+    req: ProductUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    prod = db.query(Product).filter(Product.id == product_id, Product.user_id == user.id).first()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    for field, val in req.model_dump(exclude_unset=True).items():
+        setattr(prod, field, val)
+    db.commit()
+    db.refresh(prod)
+    return prod
+
+
+@app.delete("/api/store/products/{product_id}")
+def delete_product(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    prod = db.query(Product).filter(Product.id == product_id, Product.user_id == user.id).first()
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    db.delete(prod)
+    db.commit()
+    return {"deleted": True}
+
+
+# ==========================
+# 2B. LIVE INTEGRATIONS (SHOPIFY & GOOGLE SHEETS)
+# ==========================
+@app.get("/api/integrations")
+def list_integrations(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    items = db.query(SyncIntegration).filter(SyncIntegration.user_id == user.id).all()
+    return [serialize_integration(i) for i in items]
+
+
+@app.post("/api/integrations/google-sheets/sync")
+async def trigger_google_sheets_sync(
+    req: GoogleSheetsSyncRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return await sync_google_sheets(db, user, req.sheet_url, replace_existing=req.replace_existing)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/integrations/shopify/sync")
+async def trigger_shopify_sync(
+    req: ShopifySyncRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        return await sync_shopify_store(
+            db=db,
+            user=user,
+            shop_domain=req.shop_domain,
+            access_token=req.access_token,
+            default_supplier_name=req.default_supplier_name,
+            default_country=req.default_country,
+            default_city=req.default_city,
+            default_port=req.default_port,
+            replace_existing=req.replace_existing,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.delete("/api/integrations/{provider}")
+def disconnect_integration(
+    provider: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    item = (
+        db.query(SyncIntegration)
+        .filter(SyncIntegration.user_id == user.id, SyncIntegration.provider == provider)
+        .first()
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="Integration not found.")
+    db.delete(item)
+    db.commit()
+    return {"disconnected": True}
+
+
+# ==========================
+# 3. DASHBOARD & DIGITAL TWIN MAP
+# ==========================
+@app.get("/api/dashboard/overview")
+def dashboard_overview(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    products = db.query(Product).filter(Product.user_id == user.id).all()
+    suppliers = db.query(Supplier).filter(Supplier.user_id == user.id).all()
+    alerts = (
+        db.query(DisruptionAlert)
+        .filter(DisruptionAlert.user_id == user.id, DisruptionAlert.is_active == True)
+        .order_by(DisruptionAlert.severity.desc())
+        .all()
+    )
+
+    # Strictly filter to selected country when in Country-Wide Mode (never show Country B alerts/predictions)
+    op_scope = (getattr(user, "operation_scope", "global") or "global").lower()
+    op_country = (getattr(user, "operation_country", None) or "").strip()
+    if op_scope == "country" and op_country:
+        c_low = op_country.lower()
+        suppliers = [s for s in suppliers if c_low in (s.country or "").lower()]
+        sup_ids = {s.id for s in suppliers}
+        products = [p for p in products if p.primary_supplier_id in sup_ids]
+        cities = {(s.city or "").lower() for s in suppliers}
+        ports = {(s.port_name or "").lower() for s in suppliers}
+        alerts = [
+            a for a in alerts
+            if c_low in (a.region or "").lower()
+            or (a.region or "").lower() in cities
+            or (a.port_name or "").lower() in ports
+        ]
+    playbooks = (
+        db.query(ApprovedPlaybook)
+        .filter(ApprovedPlaybook.user_id == user.id)
+        .order_by(ApprovedPlaybook.approved_at.desc())
+        .all()
+    )
+    sims = (
+        db.query(SimulationRun)
+        .filter(SimulationRun.user_id == user.id)
+        .order_by(SimulationRun.created_at.desc())
+        .limit(5)
+        .all()
+    )
+
+    monthly_revenue = sum(p.daily_sales_rate * p.selling_price * 30.0 for p in products)
+    supplier_by_id = {s.id: s for s in suppliers}
+
+    # Estimate immediate revenue at risk from active high-severity alerts
+    alert_regions = {(a.region or "").lower() for a in alerts if a.severity >= 6.0}
+    alert_ports = {(a.port_name or "").lower() for a in alerts if a.severity >= 6.0}
+
+    products_in_danger = []
+    est_revenue_at_risk = 0.0
+    for p in products:
+        sup = supplier_by_id.get(p.primary_supplier_id)
+        days_left = round(p.current_stock / max(0.1, p.daily_sales_rate), 1)
+        hit = False
+        if sup and (
+            sup.city.lower() in alert_regions
+            or sup.country.lower() in alert_regions
+            or sup.port_name.lower() in alert_ports
+        ):
+            hit = True
+        if hit or days_left <= 15:
+            exposure_days = 7.0 if hit else 4.0
+            rev_risk = round(p.daily_sales_rate * p.selling_price * exposure_days, 2)
+            est_revenue_at_risk += rev_risk
+            products_in_danger.append({
+                "id": p.id,
+                "sku": p.sku,
+                "name": p.name,
+                "days_left": days_left,
+                "supplier": sup.name if sup else "Unknown",
+                "port": sup.port_name if sup else "Unknown",
+                "estimated_revenue_at_risk": rev_risk,
+            })
+
+    products_in_danger.sort(key=lambda x: x["estimated_revenue_at_risk"], reverse=True)
+    total_profit_protected = round(sum(pb.profit_protected for pb in playbooks), 2)
+
+    return {
+        "store_name": user.store_name,
+        "kpis": {
+            "monthly_revenue": round(monthly_revenue, 2),
+            "estimated_revenue_at_risk": round(est_revenue_at_risk, 2),
+            "products_in_danger_count": len(products_in_danger),
+            "total_products": len(products),
+            "total_suppliers": len(suppliers),
+            "active_alerts_count": len(alerts),
+            "approved_playbooks_count": len(playbooks),
+            "total_profit_protected": total_profit_protected,
+        },
+        "urgent_products": products_in_danger[:5],
+        "top_alerts": [AlertOut.model_validate(a).model_dump() for a in alerts[:4]],
+        "recent_simulations": [
+            {
+                "id": s.id,
+                "name": s.name,
+                "predicted_delay_days": s.predicted_delay_days,
+                "total_revenue_at_risk": s.total_revenue_at_risk,
+                "total_profit_at_risk": s.total_profit_at_risk,
+                "created_at": s.created_at,
+            }
+            for s in sims
+        ],
+        "ml_metrics": ml_service.metrics,
+    }
+
+
+@app.get("/api/graph")
+def get_supply_chain_graph(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return build_supply_chain_graph(db, user)
+
+
+# ==========================
+# 4. LIVE DISRUPTION RADAR
+# ==========================
+@app.get("/api/radar/alerts", response_model=list[AlertOut])
+def list_alerts(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    alerts = (
+        db.query(DisruptionAlert)
+        .filter(DisruptionAlert.user_id == user.id)
+        .order_by(DisruptionAlert.is_active.desc(), DisruptionAlert.severity.desc(), DisruptionAlert.detected_at.desc())
+        .all()
+    )
+    op_scope = (getattr(user, "operation_scope", "global") or "global").lower()
+    op_country = (getattr(user, "operation_country", None) or "").strip()
+    if op_scope == "country" and op_country:
+        c_low = op_country.lower()
+        suppliers = db.query(Supplier).filter(Supplier.user_id == user.id).all()
+        country_sups = [s for s in suppliers if c_low in (s.country or "").lower()]
+        cities = {(s.city or "").lower() for s in country_sups}
+        ports = {(s.port_name or "").lower() for s in country_sups}
+        alerts = [
+            a for a in alerts
+            if c_low in (a.region or "").lower()
+            or (a.region or "").lower() in cities
+            or (a.port_name or "").lower() in ports
+        ]
+    return alerts
+
+
+@app.post("/api/radar/scan")
+async def trigger_live_scan(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return await scan_live_disruptions(db, user)
+
+
+@app.post("/api/radar/classify-headline", response_model=AlertOut)
+def classify_custom_headline(
+    req: CustomHeadlineClassifyRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lets users paste any real news headline and let our local AI classify & score it ($0 API)."""
+    cls = ml_service.classify_headline(req.headline)
+    alert = DisruptionAlert(
+        user_id=user.id,
+        title=req.headline.strip(),
+        source="Manual AI Headline Scan",
+        region=req.region.strip(),
+        port_name=req.port_name.strip() if req.port_name else None,
+        category=cls["category"],
+        severity=cls["severity"],
+        confidence=cls["confidence"],
+        summary=f"Classified by local AI as {cls['category_label']} (severity {cls['severity']}/10, confidence {int(cls['confidence']*100)}%).",
+        is_active=True,
+    )
+    db.add(alert)
+    db.commit()
+    db.refresh(alert)
+    return alert
+
+
+@app.patch("/api/radar/alerts/{alert_id}/dismiss")
+def dismiss_alert(alert_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    alert = db.query(DisruptionAlert).filter(DisruptionAlert.id == alert_id, DisruptionAlert.user_id == user.id).first()
+    if not alert:
+        raise HTTPException(status_code=404, detail="Alert not found.")
+    alert.is_active = False
+    db.commit()
+    return {"dismissed": True}
+
+
+# ==========================
+# 5. SIMULATOR & PLAYBOOKS
+# ==========================
+@app.post("/api/simulations/run", response_model=SimulationSummaryOut)
+def execute_simulation(
+    req: SimulationRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        sim = run_simulation(db, user, req)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return SimulationSummaryOut(
+        id=sim.id,
+        name=sim.name,
+        trigger_type=sim.trigger_type,
+        disruption_category=sim.disruption_category,
+        affected_region=sim.affected_region,
+        severity=sim.severity,
+        demand_multiplier=sim.demand_multiplier,
+        predicted_delay_days=sim.predicted_delay_days,
+        total_revenue_at_risk=sim.total_revenue_at_risk,
+        total_profit_at_risk=sim.total_profit_at_risk,
+        affected_skus_count=sim.affected_skus_count,
+        created_at=sim.created_at,
+        details=json.loads(sim.result_json),
+    )
+
+
+@app.get("/api/simulations", response_model=list[SimulationSummaryOut])
+def list_simulations(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    sims = (
+        db.query(SimulationRun)
+        .filter(SimulationRun.user_id == user.id)
+        .order_by(SimulationRun.created_at.desc())
+        .limit(15)
+        .all()
+    )
+    return [
+        SimulationSummaryOut(
+            id=s.id,
+            name=s.name,
+            trigger_type=s.trigger_type,
+            disruption_category=s.disruption_category,
+            affected_region=s.affected_region,
+            severity=s.severity,
+            demand_multiplier=s.demand_multiplier,
+            predicted_delay_days=s.predicted_delay_days,
+            total_revenue_at_risk=s.total_revenue_at_risk,
+            total_profit_at_risk=s.total_profit_at_risk,
+            affected_skus_count=s.affected_skus_count,
+            created_at=s.created_at,
+            details=json.loads(s.result_json),
+        )
+        for s in sims
+    ]
+
+
+@app.post("/api/playbooks/approve", response_model=PlaybookOut)
+def approve_playbook(
+    req: ApprovePlaybookRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    pb = ApprovedPlaybook(
+        user_id=user.id,
+        simulation_id=req.simulation_id,
+        playbook_title=req.playbook_title,
+        strategy_type=req.strategy_type,
+        extra_cost=req.extra_cost,
+        days_saved=req.days_saved,
+        profit_protected=req.profit_protected,
+        action_steps_json=json.dumps(req.action_steps),
+        status="approved",
+    )
+    db.add(pb)
+    db.commit()
+    db.refresh(pb)
+    return PlaybookOut(
+        id=pb.id,
+        simulation_id=pb.simulation_id,
+        playbook_title=pb.playbook_title,
+        strategy_type=pb.strategy_type,
+        extra_cost=pb.extra_cost,
+        days_saved=pb.days_saved,
+        profit_protected=pb.profit_protected,
+        action_steps=json.loads(pb.action_steps_json),
+        status=pb.status,
+        approved_at=pb.approved_at,
+    )
+
+
+@app.get("/api/playbooks", response_model=list[PlaybookOut])
+def list_playbooks(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    pbs = (
+        db.query(ApprovedPlaybook)
+        .filter(ApprovedPlaybook.user_id == user.id)
+        .order_by(ApprovedPlaybook.approved_at.desc())
+        .all()
+    )
+    return [
+        PlaybookOut(
+            id=pb.id,
+            simulation_id=pb.simulation_id,
+            playbook_title=pb.playbook_title,
+            strategy_type=pb.strategy_type,
+            extra_cost=pb.extra_cost,
+            days_saved=pb.days_saved,
+            profit_protected=pb.profit_protected,
+            action_steps=json.loads(pb.action_steps_json),
+            status=pb.status,
+            approved_at=pb.approved_at,
+        )
+        for pb in pbs
+    ]

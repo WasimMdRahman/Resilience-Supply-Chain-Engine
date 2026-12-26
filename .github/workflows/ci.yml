@@ -1,0 +1,65 @@
+name: Resilience OS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-verify:
+    name: Backend & Local AI Verification
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Train local AI models
+        run: python ml/train_models.py
+      - name: Run API, Auth, and ML smoke tests
+        run: |
+          python -c "
+          from fastapi.testclient import TestClient
+          from app.main import app
+          from app.ml_service import ml_service
+
+          with TestClient(app) as client:
+              assert client.get('/api/health').status_code == 200
+              assert client.get('/api/auth/me').status_code == 401
+              token = client.post('/api/auth/demo-login').json()['access_token']
+              headers = {'Authorization': 'Bearer ' + token}
+              assert client.get('/api/dashboard/overview', headers=headers).status_code == 200
+              g = client.get('/api/graph', headers=headers).json()
+              assert len(g['nodes']) > 0 and len(g['geo_map']['markers']) > 0
+              sim = client.post('/api/simulations/run', headers=headers, json={'disruption_category': 'port_congestion', 'affected_region': 'Shenzhen', 'severity': 8.0}).json()
+              assert sim['predicted_delay_days'] > 0 and len(sim['details']['playbooks']) == 4
+              cls = ml_service.classify_headline('Typhoon closes Chennai Port terminals')
+              assert cls['category'] == 'weather'
+              print('CI BACKEND + ML VERIFICATION PASSED!')
+          "
+
+  frontend-build:
+    name: Frontend TypeCheck & Cloudflare Export Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: Build static export for Cloudflare Pages
+        run: npm run build
