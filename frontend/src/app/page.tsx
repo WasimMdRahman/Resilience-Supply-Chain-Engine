@@ -1,13 +1,65 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowDown, ArrowRight, Check } from "lucide-react";
+import MonochromeGlobe from "@/components/MonochromeGlobe";
 import { apiFetch, getToken, setAuth } from "@/lib/api";
+
+const WORKFLOW_STEPS = [
+  {
+    step: "01",
+    tag: "INGESTION",
+    title: "Connect Your Store & Suppliers",
+    desc: "Sync live inventory and 30-day sales velocity from Shopify using a read-only Admin API token, link a shared Google Sheet, or import a CSV. Zero customer personal data is ever collected.",
+    points: [
+      "Read-only Shopify product & inventory sync",
+      "1-click Google Sheets live CSV import",
+      "Global & India Domestic CSV templates included",
+    ],
+  },
+  {
+    step: "02",
+    tag: "TOPOLOGY",
+    title: "Map Your Live Supply Chain Network",
+    desc: "Automatically plot every factory, backup plant, shipping port, and warehouse on a monochrome geographic map and multi-tier dependency graph. Surface single-port bottlenecks before disruptions occur.",
+    points: [
+      "Interactive geographic map with color-coded nodes",
+      "Directed dependency graph from factory to SKU",
+      "Automatic single-point-of-failure revenue warnings",
+    ],
+  },
+  {
+    step: "03",
+    tag: "INTELLIGENCE",
+    title: "Monitor Threats & Simulate Delays",
+    desc: "Scan live 3-day Open-Meteo weather forecasts and global logistics news feeds matched strictly to your active hubs. Run What-If stress tests powered by XGBoost delay forecasting and SHAP attribution.",
+    points: [
+      "Country-Wide & Global operational scope filtering",
+      "Per-SKU stockout dates and exact revenue exposure",
+      "Additive SHAP breakdown explaining every delay day",
+    ],
+  },
+  {
+    step: "04",
+    tag: "EXECUTION",
+    title: "Approve Margin-Ranked Recovery Plans",
+    desc: "Stop guessing in spreadsheets. Compare express air bridge stock, backup factory splits, hybrid routing, and zero-cost demand control side by side ranked by net profit protected.",
+    points: [
+      "Cost vs. profit protected visual comparison",
+      "1-click approval logged to workspace history",
+      "Copyable & downloadable Markdown action brief",
+    ],
+  },
+];
 
 export default function LandingPage() {
   const router = useRouter();
+  const heroRef = useRef<HTMLElement | null>(null);
+  const nextSectionRef = useRef<HTMLElement | null>(null);
+  const scrollLockRef = useRef(false);
+
   const [signedIn, setSignedIn] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
   const [slowHint, setSlowHint] = useState(false);
@@ -15,6 +67,30 @@ export default function LandingPage() {
 
   useEffect(() => {
     setSignedIn(Boolean(getToken()));
+  }, []);
+
+  // One-scroll smooth transition ONLY for the Welcome section
+  useEffect(() => {
+    const heroEl = heroRef.current;
+    if (!heroEl) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (scrollLockRef.current) {
+        e.preventDefault();
+        return;
+      }
+      if (e.deltaY > 18 && window.scrollY < 40 && nextSectionRef.current) {
+        e.preventDefault();
+        scrollLockRef.current = true;
+        nextSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+        setTimeout(() => {
+          scrollLockRef.current = false;
+        }, 850);
+      }
+    };
+
+    heroEl.addEventListener("wheel", handleWheel, { passive: false });
+    return () => heroEl.removeEventListener("wheel", handleWheel);
   }, []);
 
   const handleDemo = async () => {
@@ -39,7 +115,7 @@ export default function LandingPage() {
     <div className="min-h-screen bg-black text-zinc-200 selection:bg-zinc-700 selection:text-white">
       {/* Full-Width Monochrome Header */}
       <header className="sticky top-0 z-30 border-b border-zinc-900 bg-black/90 backdrop-blur-md">
-        <div className="w-full px-6 lg:px-12 h-14 flex items-center justify-between">
+        <div className="w-full px-6 lg:px-[100px] h-14 flex items-center justify-between">
           <Link href="/" className="text-xs font-semibold tracking-[0.1em] uppercase text-white">
             RESILIENCE OS
           </Link>
@@ -88,14 +164,18 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-6">
-        {/* Hero */}
-        <section className="pt-24 pb-20 border-b border-zinc-900">
-          <div className="max-w-3xl">
+      {/* Full-Screen Welcome Section (100px side margins on desktop, Left Copy + Right Globe, One-Scroll) */}
+      <section
+        ref={heroRef}
+        className="w-full min-h-[calc(100vh-56px)] px-6 lg:px-[100px] border-b border-zinc-900 flex flex-col justify-between py-12"
+      >
+        <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          {/* Left: Heading, Subtext, Actions */}
+          <div className="lg:col-span-7">
             <div className="text-[11px] font-mono text-zinc-500 tracking-[0.12em] uppercase mb-5">
               Supply Chain Operations Console
             </div>
-            <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-semibold text-white tracking-[-0.03em] leading-[1.06] md:whitespace-nowrap">
+            <h1 className="text-4xl sm:text-5xl xl:text-[58px] font-semibold text-white tracking-[-0.03em] leading-[1.05]">
               Stop stockouts before they hit.
             </h1>
             <p className="mt-6 text-base sm:text-lg text-zinc-400 leading-relaxed max-w-xl">
@@ -128,45 +208,30 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Monochrome Architectural Spec Row */}
-          <div className="mt-16 pt-8 border-t border-zinc-900 grid grid-cols-2 lg:grid-cols-4 gap-8">
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-                Data Ingestion
-              </div>
-              <div className="text-sm font-medium text-zinc-200 mt-1.5">
-                Shopify, Google Sheets, CSV
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-                External Telemetry
-              </div>
-              <div className="text-sm font-medium text-zinc-200 mt-1.5">
-                Open-Meteo &amp; Trade RSS
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-                Delay Engine
-              </div>
-              <div className="text-sm font-medium text-zinc-200 mt-1.5">
-                XGBoost + SHAP Attribution
-              </div>
-            </div>
-            <div>
-              <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600">
-                Operating Scope
-              </div>
-              <div className="text-sm font-medium text-zinc-200 mt-1.5">
-                Global &amp; Country-Wide
-              </div>
-            </div>
+          {/* Right: Live Rotating Monochrome Globe */}
+          <div className="lg:col-span-5 flex items-center justify-center lg:justify-end">
+            <MonochromeGlobe />
           </div>
-        </section>
+        </div>
 
-        {/* Problem Statement */}
-        <section className="py-20 border-b border-zinc-900">
+        {/* Subtle Scroll Indicator */}
+        <div className="pt-6 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() =>
+              nextSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }
+            className="inline-flex items-center gap-2 text-[11px] font-mono text-zinc-500 hover:text-zinc-200 transition-colors"
+          >
+            <span>Scroll to explore</span>
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </section>
+
+      {/* Problem Statement */}
+      <section ref={nextSectionRef} id="problem" className="w-full px-6 lg:px-[100px] py-24 border-b border-zinc-900">
+        <div className="max-w-6xl mx-auto">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-10">
             The Problem
           </div>
@@ -196,49 +261,77 @@ export default function LandingPage() {
               </p>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* Workflow */}
-        <section id="workflow" className="py-20 border-b border-zinc-900">
+      {/* Workflow — Alternating Vertical Timeline (Right -> Left -> Right -> Left, 800px x 300px cards) */}
+      <section id="workflow" className="w-full px-6 lg:px-[100px] py-24 border-b border-zinc-900 overflow-x-clip">
+        <div className="mb-16">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
             Workflow
           </div>
-          <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight mb-12">
+          <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
             From inventory sync to an approved recovery plan.
           </h2>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10">
-            {[
-              {
-                step: "01",
-                title: "Connect Inventory",
-                desc: "Sync Shopify with a read-only token, link a Google Sheet, or upload a CSV.",
-              },
-              {
-                step: "02",
-                title: "Inspect Topology",
-                desc: "View factories, ports, and warehouses on a geographic map and dependency graph.",
-              },
-              {
-                step: "03",
-                title: "Simulate Delays",
-                desc: "Scan live weather and trade news or run custom What-If stress tests per region.",
-              },
-              {
-                step: "04",
-                title: "Execute Plan",
-                desc: "Compare recovery strategies by cost and margin saved, then export the brief.",
-              },
-            ].map((item) => (
-              <div key={item.step} className="pt-5 border-t border-zinc-900">
-                <div className="text-xs font-mono text-zinc-600 mb-3">{item.step}</div>
-                <h3 className="text-sm font-medium text-white">{item.title}</h3>
-                <p className="mt-2 text-sm text-zinc-400 leading-relaxed">{item.desc}</p>
-              </div>
-            ))}
+        <div className="relative">
+          {/* Center Vertical Connecting Bar (desktop) */}
+          <div className="hidden xl:block absolute left-1/2 top-0 bottom-0 w-px bg-zinc-800 -translate-x-1/2" />
+
+          <div className="space-y-12 xl:space-y-16">
+            {WORKFLOW_STEPS.map((item, idx) => {
+              const isRight = idx % 2 === 0;
+              return (
+                <div
+                  key={item.step}
+                  className={`relative flex items-center ${
+                    isRight ? "xl:justify-end" : "xl:justify-start"
+                  }`}
+                >
+                  {/* Center Timeline Node + Connector Line (desktop) */}
+                  <div className="hidden xl:flex absolute left-1/2 -translate-x-1/2 items-center justify-center z-10">
+                    <div className="w-9 h-9 rounded-full bg-black border border-zinc-700 flex items-center justify-center text-[11px] font-mono text-white">
+                      {item.step}
+                    </div>
+                  </div>
+
+                  {/* Alternating 800px x 300px Card */}
+                  <div
+                    className={`w-full xl:w-[800px] xl:h-[300px] p-8 rounded-lg bg-[#0A0A0A] border border-zinc-800 flex flex-col justify-between ${
+                      isRight ? "xl:ml-auto" : "xl:mr-auto"
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+                        <span>STEP {item.step}</span>
+                        <span>{item.tag}</span>
+                      </div>
+                      <h3 className="text-xl font-semibold text-white tracking-tight mt-3">
+                        {item.title}
+                      </h3>
+                      <p className="mt-2.5 text-sm text-zinc-400 leading-relaxed max-w-2xl">
+                        {item.desc}
+                      </p>
+                    </div>
+
+                    <div className="pt-5 border-t border-zinc-900 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-300">
+                      {item.points.map((pt) => (
+                        <div key={pt} className="flex items-start gap-2">
+                          <Check className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
+                          <span>{pt}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </section>
+        </div>
+      </section>
 
+      <main className="max-w-6xl mx-auto px-6">
         {/* Capabilities */}
         <section id="capabilities" className="py-20 border-b border-zinc-900">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
@@ -450,7 +543,7 @@ export default function LandingPage() {
 
       {/* Full-Width Monochrome Footer */}
       <footer className="border-t border-zinc-900">
-        <div className="w-full px-6 lg:px-12 py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+        <div className="w-full px-6 lg:px-[100px] py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
           <span className="font-semibold tracking-[0.08em] uppercase text-zinc-400">
             RESILIENCE OS
           </span>
