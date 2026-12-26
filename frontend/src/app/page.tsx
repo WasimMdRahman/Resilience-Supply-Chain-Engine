@@ -240,8 +240,8 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Problem Statement */}
-      <section ref={nextSectionRef} id="problem" className="w-full px-6 md:px-16 xl:px-[200px] py-24 border-b border-zinc-900">
+      {/* Problem Statement (+150px top and +150px bottom padding = +300px height) */}
+      <section ref={nextSectionRef} id="problem" className="w-full px-6 md:px-16 xl:px-[200px] py-[246px] border-b border-zinc-900">
         <div className="text-center mb-12">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
             The Problem
