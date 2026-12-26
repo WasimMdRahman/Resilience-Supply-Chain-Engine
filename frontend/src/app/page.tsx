@@ -115,7 +115,7 @@ export default function LandingPage() {
     <div className="min-h-screen bg-black text-zinc-200 selection:bg-zinc-700 selection:text-white">
       {/* Full-Width Monochrome Header */}
       <header className="sticky top-0 z-30 border-b border-zinc-900 bg-black/90 backdrop-blur-md">
-        <div className="w-full px-6 lg:px-[100px] h-14 flex items-center justify-between">
+        <div className="w-full px-6 md:px-16 xl:px-[200px] h-14 flex items-center justify-between">
           <Link href="/" className="text-xs font-semibold tracking-[0.1em] uppercase text-white">
             RESILIENCE OS
           </Link>
@@ -164,10 +164,10 @@ export default function LandingPage() {
         </div>
       </header>
 
-      {/* Full-Screen Welcome Section (100px side margins on desktop, Left Copy + Right Globe, One-Scroll) */}
+      {/* Full-Screen Welcome Section (200px side margins on desktop, Left Copy + Right Globe, One-Scroll) */}
       <section
         ref={heroRef}
-        className="w-full min-h-[calc(100vh-56px)] px-6 lg:px-[100px] border-b border-zinc-900 flex flex-col justify-between py-12"
+        className="w-full min-h-[calc(100vh-56px)] px-6 md:px-16 xl:px-[200px] border-b border-zinc-900 flex flex-col justify-between py-12"
       >
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
           {/* Left: Heading, Subtext, Actions */}
@@ -230,42 +230,43 @@ export default function LandingPage() {
       </section>
 
       {/* Problem Statement */}
-      <section ref={nextSectionRef} id="problem" className="w-full px-6 lg:px-[100px] py-24 border-b border-zinc-900">
-        <div className="max-w-6xl mx-auto">
-          <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-10">
-            The Problem
+      <section ref={nextSectionRef} id="problem" className="w-full px-6 md:px-16 xl:px-[200px] py-24 border-b border-zinc-900">
+        <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
+          The Problem
+        </div>
+        <h2 className="text-2xl sm:text-3xl font-semibold text-white tracking-tight mb-12">
+          Why modern supply chains break silently.
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
+          <div>
+            <div className="text-xs font-mono text-zinc-600 mb-3">01</div>
+            <h3 className="text-base font-medium text-white">Late disruption detection</h3>
+            <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+              Port congestion, storms, and factory halts usually surface only after warehouse
+              stock is days from zero.
+            </p>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
-            <div>
-              <div className="text-xs font-mono text-zinc-600 mb-3">01</div>
-              <h2 className="text-base font-medium text-white">Late disruption detection</h2>
-              <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
-                Port congestion, storms, and factory halts usually surface only after warehouse
-                stock is days from zero.
-              </p>
-            </div>
-            <div>
-              <div className="text-xs font-mono text-zinc-600 mb-3">02</div>
-              <h2 className="text-base font-medium text-white">Missing SKU blast radius</h2>
-              <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
-                Headlines never tell you which products will stock out, on what date, or how much
-                gross margin is exposed.
-              </p>
-            </div>
-            <div>
-              <div className="text-xs font-mono text-zinc-600 mb-3">03</div>
-              <h2 className="text-base font-medium text-white">Manual spreadsheet triage</h2>
-              <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
-                Weighing air freight, backup suppliers, and price adjustments by hand takes days
-                when decisions need minutes.
-              </p>
-            </div>
+          <div>
+            <div className="text-xs font-mono text-zinc-600 mb-3">02</div>
+            <h3 className="text-base font-medium text-white">Missing SKU blast radius</h3>
+            <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+              Headlines never tell you which products will stock out, on what date, or how much
+              gross margin is exposed.
+            </p>
+          </div>
+          <div>
+            <div className="text-xs font-mono text-zinc-600 mb-3">03</div>
+            <h3 className="text-base font-medium text-white">Manual spreadsheet triage</h3>
+            <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+              Weighing air freight, backup suppliers, and price adjustments by hand takes days
+              when decisions need minutes.
+            </p>
           </div>
         </div>
       </section>
 
-      {/* Workflow — Alternating Vertical Timeline (Right -> Left -> Right -> Left, 800px x 300px cards) */}
-      <section id="workflow" className="w-full px-6 lg:px-[100px] py-24 border-b border-zinc-900 overflow-x-clip">
+      {/* Workflow — Alternating Vertical Timeline adjusted cleanly to 200px side margins */}
+      <section id="workflow" className="w-full px-6 md:px-16 xl:px-[200px] py-24 border-b border-zinc-900 overflow-x-clip">
         <div className="mb-16">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
             Workflow
@@ -279,7 +280,7 @@ export default function LandingPage() {
           {/* Center Vertical Connecting Bar (desktop) */}
           <div className="hidden xl:block absolute left-1/2 top-0 bottom-0 w-px bg-zinc-800 -translate-x-1/2" />
 
-          <div className="space-y-12 xl:space-y-16">
+          <div className="space-y-10 xl:space-y-14">
             {WORKFLOW_STEPS.map((item, idx) => {
               const isRight = idx % 2 === 0;
               return (
@@ -289,16 +290,21 @@ export default function LandingPage() {
                     isRight ? "xl:justify-end" : "xl:justify-start"
                   }`}
                 >
-                  {/* Center Timeline Node + Connector Line (desktop) */}
+                  {/* Center Timeline Node + Horizontal Connector */}
                   <div className="hidden xl:flex absolute left-1/2 -translate-x-1/2 items-center justify-center z-10">
                     <div className="w-9 h-9 rounded-full bg-black border border-zinc-700 flex items-center justify-center text-[11px] font-mono text-white">
                       {item.step}
                     </div>
                   </div>
-
-                  {/* Alternating 800px x 300px Card */}
                   <div
-                    className={`w-full xl:w-[800px] xl:h-[300px] p-8 rounded-lg bg-[#0A0A0A] border border-zinc-800 flex flex-col justify-between ${
+                    className={`hidden xl:block absolute top-1/2 h-px w-6 bg-zinc-800 ${
+                      isRight ? "left-[calc(50%+18px)]" : "right-[calc(50%+18px)]"
+                    }`}
+                  />
+
+                  {/* Alternating Card sized proportionally to 200px side margins */}
+                  <div
+                    className={`w-full xl:w-[calc(50%-42px)] xl:min-h-[280px] p-7 rounded-lg bg-[#0A0A0A] border border-zinc-800 flex flex-col justify-between ${
                       isRight ? "xl:ml-auto" : "xl:mr-auto"
                     }`}
                   >
@@ -307,15 +313,15 @@ export default function LandingPage() {
                         <span>STEP {item.step}</span>
                         <span>{item.tag}</span>
                       </div>
-                      <h3 className="text-xl font-semibold text-white tracking-tight mt-3">
+                      <h3 className="text-lg font-semibold text-white tracking-tight mt-3">
                         {item.title}
                       </h3>
-                      <p className="mt-2.5 text-sm text-zinc-400 leading-relaxed max-w-2xl">
+                      <p className="mt-2.5 text-sm text-zinc-400 leading-relaxed">
                         {item.desc}
                       </p>
                     </div>
 
-                    <div className="pt-5 border-t border-zinc-900 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-zinc-300">
+                    <div className="pt-5 mt-5 border-t border-zinc-900 space-y-2 text-xs text-zinc-300">
                       {item.points.map((pt) => (
                         <div key={pt} className="flex items-start gap-2">
                           <Check className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
@@ -331,7 +337,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <main className="max-w-6xl mx-auto px-6">
+      <main className="w-full px-6 md:px-16 xl:px-[200px]">
         {/* Capabilities */}
         <section id="capabilities" className="py-20 border-b border-zinc-900">
           <div className="text-[11px] font-mono text-zinc-500 uppercase tracking-[0.12em] mb-2">
@@ -543,7 +549,7 @@ export default function LandingPage() {
 
       {/* Full-Width Monochrome Footer */}
       <footer className="border-t border-zinc-900">
-        <div className="w-full px-6 lg:px-[100px] py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+        <div className="w-full px-6 md:px-16 xl:px-[200px] py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
           <span className="font-semibold tracking-[0.08em] uppercase text-zinc-400">
             RESILIENCE OS
           </span>
