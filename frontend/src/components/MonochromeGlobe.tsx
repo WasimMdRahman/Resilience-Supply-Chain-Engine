@@ -155,8 +155,8 @@ export default function MonochromeGlobe() {
     const cy = size / 2;
     const radius = 264;
 
-    // Generate dense Fibonacci sphere and filter to real Earth continents
-    const totalSamples = 3200;
+    // Generate ultra-dense Fibonacci sphere (~1px gap between adjacent continent dots)
+    const totalSamples = 24000;
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
     const landPoints: { x: number; y: number; z: number }[] = [];
 
@@ -239,13 +239,13 @@ export default function MonochromeGlobe() {
         ctx.stroke();
       });
 
-      // Real continent dots
+      // Real continent dots (~1px gap at front hemisphere)
       for (const pt of landPoints) {
         const p = project(pt, state.rotY, state.rotX);
-        if (p.z < -25) continue;
-        const depth = Math.max(0, (p.z + 25) / (radius + 25));
-        const alpha = 0.12 + depth * 0.68;
-        const r = 1.0 + depth * 0.95;
+        if (p.z < -15) continue;
+        const depth = Math.max(0, (p.z + 15) / (radius + 15));
+        const alpha = 0.14 + depth * 0.72;
+        const r = 1.55 + depth * 1.05;
         ctx.beginPath();
         ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(228, 228, 231, ${alpha.toFixed(3)})`;
