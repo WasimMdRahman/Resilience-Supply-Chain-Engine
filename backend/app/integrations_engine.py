@@ -1,33 +1,59 @@
 """Live Integrations Engine: Shopify Admin Token Auto-Sync & Google Sheets Live CSV Sync."""
 
+import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
 import re
+from cryptography.fernet import Fernet, InvalidToken
 import httpx
 from sqlalchemy.orm import Session
 
+from .config import SECRET_KEY
 from .csv_utils import _coords_for, import_store_csv
 from .models import Product, ShippingRoute, Supplier, SyncIntegration, User
 
 
+def _fernet() -> Fernet:
+    key = base64.urlsafe_b64encode(hashlib.sha256(SECRET_KEY.encode("utf-8")).digest())
+    return Fernet(key)
+
+
+def _encrypt_token(token: str) -> str:
+    return "enc:" + _fernet().encrypt(token.encode("utf-8")).decode("utf-8")
+
+
+def _decrypt_token(stored: str | None) -> str:
+    if not stored:
+        return ""
+    if not stored.startswith("enc:"):
+        return stored  # backward compatibility for legacy rows
+    try:
+        return _fernet().decrypt(stored[4:].encode("utf-8")).decode("utf-8")
+    except InvalidToken:
+        return ""
+
+
 def _normalize_google_sheet_csv_url(raw_url: str) -> str:
     url = raw_url.strip()
-    if "docs.google.com/spreadsheets/d/" in url:
-        match = re.search(r"/spreadsheets/d/([a-zA-Z0-9-_]+)", url)
-        if not match:
-            raise ValueError("Could not read Google Sheet ID from that link.")
-        sheet_id = match.group(1)
-        gid_match = re.search(r"[#&?]gid=(\d+)", url)
-        gid_param = f"&gid={gid_match.group(1)}" if gid_match else ""
-        return f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv{gid_param}"
-    return url
+    # Strict SSRF protection: ONLY allow official https://docs.google.com/spreadsheets/d/<ID> URLs
+    match = re.match(r"^https://docs\.google\.com/spreadsheets/d/([a-zA-Z0-9-_]{10,120})(?:/.*)?$", url)
+    if not match:
+        raise ValueError(
+            "Invalid Google Sheets URL. Only https://docs.google.com/spreadsheets/d/... links are allowed."
+        )
+    sheet_id = match.group(1)
+    gid_match = re.search(r"[#&?]gid=(\d+)", url)
+    gid_param = f"&gid={gid_match.group(1)}" if gid_match else ""
+    return f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv{gid_param}"
 
 
 def _mask_token(token: str | None) -> str | None:
-    if not token:
+    plain = _decrypt_token(token)
+    if not plain:
         return None
-    if len(token) <= 8:
+    if len(plain) <= 8:
         return "••••••••"
-    return f"{token[:6]}••••{token[-4:]}"
+    return f"{plain[:6]}••••{plain[-4:]}"
 
 
 def serialize_integration(integ: SyncIntegration) -> dict:
@@ -112,20 +138,23 @@ async def sync_shopify_store(
     default_port: str = "Yantian Port",
     replace_existing: bool = False,
 ) -> dict:
-    # Clean domain
+    # Clean & strictly validate Shopify domain (SSRF protection)
     domain = shop_domain.strip().lower().replace("https://", "").replace("http://", "").split("/")[0]
     if not domain:
         raise ValueError("Please enter your Shopify store domain (e.g. yourbrand.myshopify.com).")
     if "." not in domain:
         domain = f"{domain}.myshopify.com"
+    if not re.match(r"^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$", domain):
+        raise ValueError("Invalid Shopify domain. Use your store's *.myshopify.com domain.")
 
-    # Allow re-syncing using previously saved token if user leaves token blank
+    # Allow re-syncing using previously saved encrypted token if user leaves token blank
     existing_integ = (
         db.query(SyncIntegration)
         .filter(SyncIntegration.user_id == user.id, SyncIntegration.provider == "shopify")
         .first()
     )
-    token = (access_token or "").strip() or (existing_integ.access_token if existing_integ else "")
+    saved_plain = _decrypt_token(existing_integ.access_token) if existing_integ else ""
+    token = (access_token or "").strip() or saved_plain
     if not token:
         raise ValueError("Please paste your Shopify Read-Only Admin API Token (starts with shpat_).")
 
@@ -257,13 +286,14 @@ async def sync_shopify_store(
             )
         synced_count += 1
 
+    encrypted_token = _encrypt_token(token)
     status_msg = f"Synced {synced_count} products from {domain}"
     if not existing_integ:
         existing_integ = SyncIntegration(
             user_id=user.id,
             provider="shopify",
             source_url=domain,
-            access_token=token,
+            access_token=encrypted_token,
             default_supplier_name=sup.name,
             default_country=sup.country,
             default_city=sup.city,
@@ -274,7 +304,7 @@ async def sync_shopify_store(
         db.add(existing_integ)
     else:
         existing_integ.source_url = domain
-        existing_integ.access_token = token
+        existing_integ.access_token = encrypted_token
         existing_integ.default_supplier_name = sup.name
         existing_integ.default_country = sup.country
         existing_integ.default_city = sup.city

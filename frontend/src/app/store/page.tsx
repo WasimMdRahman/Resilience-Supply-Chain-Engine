@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Download, Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import Link from "next/link";
+import { Download, Lock, Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import AppShell, { pushToast } from "@/components/AppShell";
-import { apiFetch, formatMoney } from "@/lib/api";
+import { apiFetch, formatMoney, getStoredUser, isDemoUser } from "@/lib/api";
 
 export default function StoreDataPage() {
+  const [isDemo, setIsDemo] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [integrations, setIntegrations] = useState<any[]>([]);
@@ -69,9 +71,14 @@ export default function StoreDataPage() {
   };
 
   useEffect(() => {
+    setIsDemo(isDemoUser(getStoredUser()));
     loadStore();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const notifyDemoLocked = (action: string) => {
+    pushToast(`${action} is disabled in Demo mode. Create a free account to manage your own store.`, "info");
+  };
 
   const handleShopifySync = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -253,22 +260,51 @@ export default function StoreDataPage() {
       subtitle="Connect Shopify or Google Sheets, import CSV files, and edit SKU stock inline."
       action={
         <div className="flex items-center gap-2">
-          <label className="px-3.5 py-1.5 rounded-md bg-white hover:bg-zinc-200 text-black font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors">
-            <Upload className="w-3.5 h-3.5" />
-            Import CSV
-            <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
-          </label>
-          <button
-            onClick={() => (products.length > 0 ? setShowDemoModal(true) : executeLoadDemo(false))}
-            disabled={busy}
-            className="px-3 py-1.5 rounded-md bg-[#0A0A0A] border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-medium transition-colors"
-          >
-            Sample Store
-          </button>
+          {isDemo ? (
+            <button
+              type="button"
+              onClick={() => notifyDemoLocked("CSV upload")}
+              className="px-3.5 py-1.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 font-medium text-xs inline-flex items-center gap-1.5 cursor-not-allowed"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Import CSV
+            </button>
+          ) : (
+            <label className="px-3.5 py-1.5 rounded-md bg-white hover:bg-zinc-200 text-black font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+              <Upload className="w-3.5 h-3.5" />
+              Import CSV
+              <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
+            </label>
+          )}
+          {!isDemo && (
+            <button
+              onClick={() => (products.length > 0 ? setShowDemoModal(true) : executeLoadDemo(false))}
+              disabled={busy}
+              className="px-3 py-1.5 rounded-md bg-[#0A0A0A] border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs font-medium transition-colors"
+            >
+              Sample Store
+            </button>
+          )}
         </div>
       }
     >
       <div className="space-y-5">
+        {isDemo && (
+          <div className="px-4 py-3 rounded-lg bg-[#0A0A0A] border border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-zinc-300">
+              <Lock className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+              <span>
+                Demo workspace is read-only. File uploads, store integrations, and inventory edits are disabled.
+              </span>
+            </div>
+            <Link
+              href="/login?mode=register"
+              className="px-3 py-1.5 rounded-md bg-white hover:bg-zinc-200 text-black font-semibold text-[11px] shrink-0"
+            >
+              Create Free Account
+            </Link>
+          </div>
+        )}
         {/* Integrations Row */}
         <section className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           {/* Shopify */}
@@ -292,53 +328,64 @@ export default function StoreDataPage() {
               <input
                 type="text"
                 required
+                disabled={isDemo}
                 value={shopDomain}
                 onChange={(e) => setShopDomain(e.target.value)}
                 placeholder="store.myshopify.com"
-                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
+                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
               />
               <input
                 type="password"
                 required={!shopInteg}
+                disabled={isDemo}
                 value={shopToken}
                 onChange={(e) => setShopToken(e.target.value)}
                 placeholder={
-                  shopInteg?.masked_token
+                  isDemo
+                    ? "Locked in Demo mode"
+                    : shopInteg?.masked_token
                     ? `Token saved (${shopInteg.masked_token})`
                     : "Read-only Admin Token (shpat_...)"
                 }
-                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
+                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
               />
             </div>
             <div className="grid grid-cols-3 gap-2">
               <input
                 type="text"
+                disabled={isDemo}
                 value={shopCity}
                 onChange={(e) => setShopCity(e.target.value)}
                 placeholder="Factory City"
-                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
+                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
               />
               <input
                 type="text"
+                disabled={isDemo}
                 value={shopCountry}
                 onChange={(e) => setShopCountry(e.target.value)}
                 placeholder="Country"
-                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
+                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
               />
               <input
                 type="text"
+                disabled={isDemo}
                 value={shopPort}
                 onChange={(e) => setShopPort(e.target.value)}
                 placeholder="Origin Port / Hub"
-                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
+                className="px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
               />
             </div>
             <div className="flex items-center justify-between pt-1">
               <span className="text-[11px] text-zinc-500 truncate pr-2">
-                {shopInteg ? shopInteg.last_status : "Read-only products & inventory"}
+                {isDemo
+                  ? "Disabled in Demo mode"
+                  : shopInteg
+                  ? shopInteg.last_status
+                  : "Read-only products & inventory"}
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                {shopInteg && (
+                {shopInteg && !isDemo && (
                   <button
                     type="button"
                     onClick={() => handleDisconnect("shopify")}
@@ -348,11 +395,20 @@ export default function StoreDataPage() {
                   </button>
                 )}
                 <button
-                  type="submit"
+                  type={isDemo ? "button" : "submit"}
+                  onClick={isDemo ? () => notifyDemoLocked("Shopify sync") : undefined}
                   disabled={syncingShopify}
-                  className="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5"
+                  className={`px-3 py-1.5 rounded-md border border-zinc-800 text-xs font-medium inline-flex items-center gap-1.5 ${
+                    isDemo
+                      ? "bg-zinc-950 text-zinc-600 cursor-not-allowed"
+                      : "bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
+                  }`}
                 >
-                  <RefreshCw className={`w-3 h-3 ${syncingShopify ? "animate-spin" : ""}`} />
+                  {isDemo ? (
+                    <Lock className="w-3 h-3" />
+                  ) : (
+                    <RefreshCw className={`w-3 h-3 ${syncingShopify ? "animate-spin" : ""}`} />
+                  )}
                   {syncingShopify ? "Syncing..." : "Sync Shopify"}
                 </button>
               </div>
@@ -380,10 +436,11 @@ export default function StoreDataPage() {
               <input
                 type="url"
                 required
+                disabled={isDemo}
                 value={sheetUrl}
                 onChange={(e) => setSheetUrl(e.target.value)}
-                placeholder="https://docs.google.com/spreadsheets/d/..."
-                className="w-full px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
+                placeholder={isDemo ? "Locked in Demo mode" : "https://docs.google.com/spreadsheets/d/..."}
+                className="w-full px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
               />
               <div className="flex items-center gap-4 text-[11px] text-zinc-500">
                 <button
@@ -404,10 +461,14 @@ export default function StoreDataPage() {
             </div>
             <div className="flex items-center justify-between pt-1">
               <span className="text-[11px] text-zinc-500 truncate pr-2">
-                {sheetInteg ? sheetInteg.last_status : "Requires Viewer link sharing"}
+                {isDemo
+                  ? "Disabled in Demo mode"
+                  : sheetInteg
+                  ? sheetInteg.last_status
+                  : "Requires Viewer link sharing"}
               </span>
               <div className="flex items-center gap-2 shrink-0">
-                {sheetInteg && (
+                {sheetInteg && !isDemo && (
                   <button
                     type="button"
                     onClick={() => handleDisconnect("google_sheets")}
@@ -417,11 +478,20 @@ export default function StoreDataPage() {
                   </button>
                 )}
                 <button
-                  type="submit"
+                  type={isDemo ? "button" : "submit"}
+                  onClick={isDemo ? () => notifyDemoLocked("Google Sheets sync") : undefined}
                   disabled={syncingSheet}
-                  className="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5"
+                  className={`px-3 py-1.5 rounded-md border border-zinc-800 text-xs font-medium inline-flex items-center gap-1.5 ${
+                    isDemo
+                      ? "bg-zinc-950 text-zinc-600 cursor-not-allowed"
+                      : "bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
+                  }`}
                 >
-                  <RefreshCw className={`w-3 h-3 ${syncingSheet ? "animate-spin" : ""}`} />
+                  {isDemo ? (
+                    <Lock className="w-3 h-3" />
+                  ) : (
+                    <RefreshCw className={`w-3 h-3 ${syncingSheet ? "animate-spin" : ""}`} />
+                  )}
                   {syncingSheet ? "Syncing..." : "Sync Sheet"}
                 </button>
               </div>
@@ -455,10 +525,14 @@ export default function StoreDataPage() {
                 <option value="name">Sort: Name</option>
               </select>
               <button
-                onClick={() => setShowAddProd((v) => !v)}
-                className="px-3 py-1.5 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 inline-flex items-center gap-1"
+                onClick={() => (isDemo ? notifyDemoLocked("Adding SKUs") : setShowAddProd((v) => !v))}
+                className={`px-3 py-1.5 rounded-md border border-zinc-800 text-xs inline-flex items-center gap-1 ${
+                  isDemo
+                    ? "bg-zinc-950 text-zinc-600 cursor-not-allowed"
+                    : "bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
+                }`}
               >
-                <Plus className="w-3.5 h-3.5" /> Add SKU
+                {isDemo ? <Lock className="w-3 h-3" /> : <Plus className="w-3.5 h-3.5" />} Add SKU
               </button>
             </div>
           </div>
@@ -588,7 +662,9 @@ export default function StoreDataPage() {
                           <div className="text-zinc-500 font-mono">{p.sku}</div>
                         </td>
                         <td className="px-4 py-3 font-mono">
-                          {editingStockId === p.id ? (
+                          {isDemo ? (
+                            <span className="text-zinc-300">{p.current_stock}</span>
+                          ) : editingStockId === p.id ? (
                             <input
                               type="number"
                               autoFocus
@@ -623,7 +699,9 @@ export default function StoreDataPage() {
                           {sup ? `${sup.name} (${sup.city})` : "—"}
                         </td>
                         <td className="px-5 py-3 text-right">
-                          {confirmDeleteId === p.id ? (
+                          {isDemo ? (
+                            <span className="text-[11px] text-zinc-700 font-mono">—</span>
+                          ) : confirmDeleteId === p.id ? (
                             <span className="inline-flex items-center gap-1.5">
                               <button
                                 onClick={() => handleDeleteProduct(p.id)}

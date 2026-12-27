@@ -23,6 +23,7 @@ class UserOut(BaseModel):
     store_name: str
     operation_scope: str = "global"
     operation_country: Optional[str] = None
+    is_demo: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -30,6 +31,20 @@ class UserOut(BaseModel):
 class OperationModeUpdate(BaseModel):
     operation_scope: str = Field(pattern="^(global|country)$")
     operation_country: Optional[str] = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    full_name: str = Field(min_length=1, max_length=120)
+    store_name: str = Field(min_length=1, max_length=160)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class WipeDataRequest(BaseModel):
+    confirmation: str = Field(min_length=1, max_length=40)
 
 
 class AuthResponse(BaseModel):

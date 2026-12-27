@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Package, RefreshCw, Trash2 } from "lucide-react";
 import AppShell, { pushToast } from "@/components/AppShell";
 import SupplyChainVisuals from "@/components/SupplyChainVisuals";
-import { apiFetch, categoryLabel, formatMoney } from "@/lib/api";
+import { apiFetch, categoryLabel, formatMoney, getStoredUser, isDemoUser } from "@/lib/api";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -16,6 +16,7 @@ export default function DashboardPage() {
   const [seeding, setSeeding] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [isDemo, setIsDemo] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -33,6 +34,7 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
+    setIsDemo(isDemoUser(getStoredUser()));
     loadData();
     const onScopeChange = () => loadData();
     window.addEventListener("resilience-scope-changed", onScopeChange);
@@ -88,14 +90,16 @@ export default function DashboardPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
-          <button
-            onClick={handleClearDemo}
-            disabled={clearing}
-            className="px-3 py-1.5 rounded-md bg-[#0A0A0A] hover:bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {clearing ? "Clearing..." : "Clear Demo"}
-          </button>
+          {!isDemo && (
+            <button
+              onClick={handleClearDemo}
+              disabled={clearing}
+              className="px-3 py-1.5 rounded-md bg-[#0A0A0A] hover:bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              {clearing ? "Clearing..." : "Clear Demo"}
+            </button>
+          )}
           <Link
             href="/simulator"
             className="px-3.5 py-1.5 rounded-md bg-white hover:bg-zinc-200 text-black font-semibold text-xs transition-colors"

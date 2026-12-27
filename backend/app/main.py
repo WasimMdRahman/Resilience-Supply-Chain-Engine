@@ -1,7 +1,9 @@
 """Resilience OS FastAPI Application — Locked v1 Backend."""
 
+from collections import defaultdict
 import json
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+import time
+from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
 from sqlalchemy import text
@@ -21,6 +23,7 @@ from .schemas import (
     AlertOut,
     ApprovePlaybookRequest,
     AuthResponse,
+    ChangePasswordRequest,
     CustomHeadlineClassifyRequest,
     GoogleSheetsSyncRequest,
     LoginRequest,
@@ -29,6 +32,7 @@ from .schemas import (
     ProductCreate,
     ProductOut,
     ProductUpdate,
+    ProfileUpdateRequest,
     RegisterRequest,
     ShopifySyncRequest,
     SimulationRequest,
@@ -36,8 +40,47 @@ from .schemas import (
     SupplierCreate,
     SupplierOut,
     UserOut,
+    WipeDataRequest,
 )
 from .simulator_engine import run_simulation
+
+DEMO_EMAIL = "demo@resilienceos.app"
+MAX_CSV_BYTES = 2 * 1024 * 1024  # 2 MB safety cap
+_AUTH_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
+
+
+def _is_demo_user(user: User) -> bool:
+    return (user.email or "").lower() == DEMO_EMAIL
+
+
+def _serialize_user(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        store_name=user.store_name,
+        operation_scope=getattr(user, "operation_scope", "global") or "global",
+        operation_country=getattr(user, "operation_country", None),
+        is_demo=_is_demo_user(user),
+    )
+
+
+def _reject_if_demo(user: User, action_desc: str = "modify store data"):
+    if _is_demo_user(user):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Demo workspace is read-only. Create a free account to {action_desc}.",
+        )
+
+
+def _check_auth_rate_limit(request: Request):
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    window = [t for t in _AUTH_ATTEMPTS[ip] if now - t < 300]
+    if len(window) >= 15:
+        raise HTTPException(status_code=429, detail="Too many authentication attempts. Please wait 5 minutes.")
+    window.append(now)
+    _AUTH_ATTEMPTS[ip] = window
 
 Base.metadata.create_all(bind=engine)
 
@@ -46,11 +89,20 @@ app = FastAPI(title="Resilience OS API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(dict.fromkeys(ALLOWED_ORIGINS)),
-    allow_origin_regex=r"https://.*\.pages\.dev",
+    allow_origin_regex=r"https://.*\.(pages|workers)\.dev",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 
 @app.on_event("startup")
@@ -75,7 +127,10 @@ def health():
 # 1. AUTH & DEMO ACCESS
 # ==========================
 @app.post("/api/auth/register", response_model=AuthResponse)
-def register(req: RegisterRequest, db: Session = Depends(get_db)):
+def register(req: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    _check_auth_rate_limit(request)
+    if req.email.lower() == DEMO_EMAIL:
+        raise HTTPException(status_code=400, detail="This email is reserved for the demo workspace.")
     existing = db.query(User).filter(User.email == req.email.lower()).first()
     if existing:
         raise HTTPException(status_code=400, detail="An account with this email already exists.")
@@ -89,26 +144,26 @@ def register(req: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     token = create_access_token(user.id, user.email)
-    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+    return AuthResponse(access_token=token, user=_serialize_user(user))
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
-def login(req: LoginRequest, db: Session = Depends(get_db)):
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    _check_auth_rate_limit(request)
     user = db.query(User).filter(User.email == req.email.lower()).first()
     if not user or not verify_password(req.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
     token = create_access_token(user.id, user.email)
-    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+    return AuthResponse(access_token=token, user=_serialize_user(user))
 
 
 @app.post("/api/auth/demo-login", response_model=AuthResponse)
 def demo_login(db: Session = Depends(get_db)):
-    """1-click instant demo account. Seeds demo data ONLY on initial creation — never overwrites real data."""
-    demo_email = "demo@resilienceos.app"
-    user = db.query(User).filter(User.email == demo_email).first()
+    """1-click instant read-only demo account."""
+    user = db.query(User).filter(User.email == DEMO_EMAIL).first()
     if not user:
         user = User(
-            email=demo_email,
+            email=DEMO_EMAIL,
             full_name="Alex Rivera",
             store_name="AeroPeak D2C Gear",
             password_hash=hash_password("demo123456"),
@@ -119,7 +174,7 @@ def demo_login(db: Session = Depends(get_db)):
         seed_demo_store(db, user)
 
     token = create_access_token(user.id, user.email)
-    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+    return AuthResponse(access_token=token, user=_serialize_user(user))
 
 
 @app.patch("/api/store/operation-mode", response_model=UserOut)
@@ -133,12 +188,65 @@ def update_operation_mode(
     db.add(user)
     db.commit()
     db.refresh(user)
-    return UserOut.model_validate(user)
+    return _serialize_user(user)
 
 
 @app.get("/api/auth/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)):
-    return UserOut.model_validate(user)
+    return _serialize_user(user)
+
+
+@app.patch("/api/account/profile", response_model=UserOut)
+def update_profile(
+    req: ProfileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _reject_if_demo(user, "update account profile settings")
+    user.full_name = req.full_name.strip()
+    user.store_name = req.store_name.strip()
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return _serialize_user(user)
+
+
+@app.post("/api/account/change-password")
+def change_password(
+    req: ChangePasswordRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _reject_if_demo(user, "change passwords")
+    if not verify_password(req.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    user.password_hash = hash_password(req.new_password)
+    db.add(user)
+    db.commit()
+    return {"message": "Password updated successfully."}
+
+
+@app.post("/api/account/wipe-data")
+def wipe_account_data(
+    req: WipeDataRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _reject_if_demo(user, "wipe workspace data")
+    if req.confirmation.strip() != "DELETE DATA":
+        raise HTTPException(
+            status_code=400,
+            detail="Confirmation failed. Please type DELETE DATA exactly to proceed.",
+        )
+    db.query(ApprovedPlaybook).filter(ApprovedPlaybook.user_id == user.id).delete()
+    db.query(SimulationRun).filter(SimulationRun.user_id == user.id).delete()
+    db.query(DisruptionAlert).filter(DisruptionAlert.user_id == user.id).delete()
+    db.query(Product).filter(Product.user_id == user.id).delete()
+    db.query(ShippingRoute).filter(ShippingRoute.user_id == user.id).delete()
+    db.query(Supplier).filter(Supplier.user_id == user.id).delete()
+    db.query(SyncIntegration).filter(SyncIntegration.user_id == user.id).delete()
+    db.commit()
+    return {"wiped": True, "message": "All workspace data has been permanently cleared."}
 
 
 # ==========================
@@ -164,6 +272,7 @@ def load_demo(
 
 @app.post("/api/store/clear-demo")
 def clear_demo(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _reject_if_demo(user, "clear demo data")
     return clear_demo_data(db, user)
 
 
@@ -181,7 +290,14 @@ async def upload_csv(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    content = (await file.read()).decode("utf-8", errors="replace")
+    _reject_if_demo(user, "upload CSV files")
+    filename = (file.filename or "").lower()
+    if filename and not filename.endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Only .csv files are accepted.")
+    raw = await file.read(MAX_CSV_BYTES + 1)
+    if len(raw) > MAX_CSV_BYTES:
+        raise HTTPException(status_code=413, detail="CSV file exceeds the 2 MB upload limit.")
+    content = raw.decode("utf-8", errors="replace")
     try:
         result = import_store_csv(db, user, content, replace_existing=replace_existing)
     except ValueError as e:
@@ -196,6 +312,7 @@ def list_suppliers(user: User = Depends(get_current_user), db: Session = Depends
 
 @app.post("/api/store/suppliers", response_model=SupplierOut)
 def create_supplier(req: SupplierCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _reject_if_demo(user, "add suppliers")
     sup = Supplier(
         user_id=user.id,
         name=req.name,
@@ -235,6 +352,15 @@ def list_products(user: User = Depends(get_current_user), db: Session = Depends(
 
 @app.post("/api/store/products", response_model=ProductOut)
 def create_product(req: ProductCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _reject_if_demo(user, "add products")
+    # Strict tenant check (prevent cross-tenant supplier IDOR)
+    sup = db.query(Supplier).filter(Supplier.id == req.primary_supplier_id, Supplier.user_id == user.id).first()
+    if not sup:
+        raise HTTPException(status_code=400, detail="Selected primary supplier not found in your workspace.")
+    if req.backup_supplier_id is not None:
+        bsup = db.query(Supplier).filter(Supplier.id == req.backup_supplier_id, Supplier.user_id == user.id).first()
+        if not bsup:
+            raise HTTPException(status_code=400, detail="Selected backup supplier not found in your workspace.")
     prod = Product(user_id=user.id, **req.model_dump())
     db.add(prod)
     db.commit()
@@ -249,10 +375,20 @@ def update_product(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _reject_if_demo(user, "edit products")
     prod = db.query(Product).filter(Product.id == product_id, Product.user_id == user.id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
-    for field, val in req.model_dump(exclude_unset=True).items():
+    updates = req.model_dump(exclude_unset=True)
+    if "primary_supplier_id" in updates and updates["primary_supplier_id"] is not None:
+        sup = db.query(Supplier).filter(Supplier.id == updates["primary_supplier_id"], Supplier.user_id == user.id).first()
+        if not sup:
+            raise HTTPException(status_code=400, detail="Selected primary supplier not found in your workspace.")
+    if "backup_supplier_id" in updates and updates["backup_supplier_id"] is not None:
+        bsup = db.query(Supplier).filter(Supplier.id == updates["backup_supplier_id"], Supplier.user_id == user.id).first()
+        if not bsup:
+            raise HTTPException(status_code=400, detail="Selected backup supplier not found in your workspace.")
+    for field, val in updates.items():
         setattr(prod, field, val)
     db.commit()
     db.refresh(prod)
@@ -261,6 +397,7 @@ def update_product(
 
 @app.delete("/api/store/products/{product_id}")
 def delete_product(product_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _reject_if_demo(user, "delete products")
     prod = db.query(Product).filter(Product.id == product_id, Product.user_id == user.id).first()
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
@@ -284,6 +421,7 @@ async def trigger_google_sheets_sync(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _reject_if_demo(user, "connect Google Sheets")
     try:
         return await sync_google_sheets(db, user, req.sheet_url, replace_existing=req.replace_existing)
     except ValueError as e:
@@ -296,6 +434,7 @@ async def trigger_shopify_sync(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _reject_if_demo(user, "connect Shopify")
     try:
         return await sync_shopify_store(
             db=db,
@@ -318,6 +457,7 @@ def disconnect_integration(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _reject_if_demo(user, "disconnect integrations")
     item = (
         db.query(SyncIntegration)
         .filter(SyncIntegration.user_id == user.id, SyncIntegration.provider == provider)

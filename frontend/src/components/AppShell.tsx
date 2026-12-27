@@ -11,10 +11,19 @@ import {
   MapPin,
   Menu,
   Radar,
+  Settings,
   Sliders,
   X,
 } from "lucide-react";
-import { apiFetch, clearAuth, getStoredUser, getToken, updateStoredUser, User } from "@/lib/api";
+import {
+  apiFetch,
+  clearAuth,
+  getStoredUser,
+  getToken,
+  isDemoUser,
+  updateStoredUser,
+  User,
+} from "@/lib/api";
 
 const SUPPORTED_COUNTRIES = [
   "India",
@@ -63,6 +72,13 @@ export default function AppShell({
     setUser(stored);
     if (stored?.operation_scope) setScope(stored.operation_scope);
     if (stored?.operation_country) setCountry(stored.operation_country);
+
+    const onUserUpdate = () => {
+      const refreshed = getStoredUser();
+      setUser(refreshed);
+    };
+    window.addEventListener("resilience-user-updated", onUserUpdate);
+    return () => window.removeEventListener("resilience-user-updated", onUserUpdate);
   }, [router]);
 
   useEffect(() => {
@@ -236,6 +252,19 @@ export default function AppShell({
               )}
             </div>
           </div>
+          <div>
+            <div className="px-3 mb-2 text-[10px] font-medium uppercase tracking-[0.1em] text-zinc-600">
+              Administration
+            </div>
+            <Link
+              href="/settings"
+              onClick={() => setMobileOpen(false)}
+              className={navLinkClass("/settings")}
+            >
+              <Settings className="w-3.5 h-3.5 text-zinc-400" />
+              Settings
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -247,7 +276,7 @@ export default function AppShell({
           </div>
           <div className="text-[11px] text-zinc-500 truncate">{user?.email || ""}</div>
           <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-600 mt-1">
-            WORKSPACE ADMIN
+            {isDemoUser(user) ? "DEMO MODE (READ-ONLY)" : "WORKSPACE ADMIN"}
           </div>
         </div>
         <button

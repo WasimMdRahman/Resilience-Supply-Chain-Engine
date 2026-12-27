@@ -7,6 +7,12 @@ export interface User {
   store_name: string;
   operation_scope?: "global" | "country";
   operation_country?: string | null;
+  is_demo?: boolean;
+}
+
+export function isDemoUser(user: User | null | undefined): boolean {
+  if (!user) return false;
+  return Boolean(user.is_demo || user.email?.toLowerCase() === "demo@resilienceos.app");
 }
 
 export function getToken(): string | null {
