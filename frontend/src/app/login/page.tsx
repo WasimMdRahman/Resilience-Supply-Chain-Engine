@@ -4,7 +4,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { apiFetch, getToken, setAuth } from "@/lib/api";
+import { apiFetch, clearAuth, getStoredUser, getToken, isDemoUser, setAuth } from "@/lib/api";
 
 function LoginForm() {
   const router = useRouter();
@@ -23,9 +23,14 @@ function LoginForm() {
 
   useEffect(() => {
     if (getToken()) {
+      // Allow Demo users clicking "Create Free Account" (/login?mode=register) to switch smoothly
+      if (initialMode === "register" && isDemoUser(getStoredUser())) {
+        clearAuth();
+        return;
+      }
       router.replace("/dashboard");
     }
-  }, [router]);
+  }, [router, initialMode]);
 
   const handleDemo = async () => {
     setError("");

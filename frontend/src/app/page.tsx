@@ -569,11 +569,22 @@ export default function LandingPage() {
       {/* Full-Width Monochrome Footer */}
       <footer className="border-t border-zinc-900">
         <div className="w-full px-6 md:px-16 xl:px-[200px] py-7 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <span className="font-semibold tracking-[0.08em] uppercase text-zinc-400">
-            RESILIENCE OS
-          </span>
-          <div className="font-mono text-[11px]">
-            Supply Chain Resilience &amp; Stockout Forecasting
+          <div className="flex items-center gap-4">
+            <span className="font-semibold tracking-[0.08em] uppercase text-zinc-400">
+              RESILIENCE OS
+            </span>
+            <span className="hidden sm:inline text-zinc-700">|</span>
+            <span className="font-mono text-[11px] text-zinc-500">
+              Supply Chain Resilience &amp; Stockout Forecasting
+            </span>
+          </div>
+          <div className="flex items-center gap-6">
+            <Link href="/privacy" className="hover:text-white transition-colors">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-white transition-colors">
+              Terms of Service
+            </Link>
           </div>
         </div>
       </footer>

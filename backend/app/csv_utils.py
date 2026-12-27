@@ -73,15 +73,32 @@ SKU-104,Travel Tech Organizer,Bags,410,19,8.00,42.00,10,Tiruppur Stitch Works,In
 """
 
 
+MAX_CSV_ROWS = 2000
+
+
 def _coords_for(city: str) -> tuple[float, float]:
     return CITY_COORDS.get(city.strip().lower(), (22.5431, 114.0579))
 
 
+def _parse_number(raw: str | None, default: float) -> float:
+    if raw is None:
+        return default
+    cleaned = str(raw).strip().replace(",", "").replace("$", "").replace("₹", "").replace("€", "").replace("£", "")
+    if not cleaned:
+        return default
+    try:
+        return float(cleaned)
+    except ValueError:
+        return default
+
+
 def import_store_csv(db: Session, user: User, csv_text: str, replace_existing: bool = True) -> dict:
     reader = csv.DictReader(io.StringIO(csv_text.strip()))
-    rows = list(reader)
+    rows = [r for r in reader if any((v or "").strip() for v in r.values())]
     if not rows:
         raise ValueError("CSV file has no data rows.")
+    if len(rows) > MAX_CSV_ROWS:
+        raise ValueError(f"CSV exceeds the maximum of {MAX_CSV_ROWS} rows per upload.")
 
     required_cols = {"sku", "product_name", "current_stock", "daily_sales_rate", "unit_cost", "selling_price", "supplier_name", "supplier_country", "supplier_city", "origin_port"}
     missing = required_cols - set(reader.fieldnames or [])
@@ -92,7 +109,7 @@ def import_store_csv(db: Session, user: User, csv_text: str, replace_existing: b
         db.query(Product).filter(Product.user_id == user.id).delete()
         db.query(ShippingRoute).filter(ShippingRoute.user_id == user.id).delete()
         db.query(Supplier).filter(Supplier.user_id == user.id).delete()
-        db.commit()
+        db.flush()
 
     supplier_cache: dict[str, Supplier] = {}
     for existing in db.query(Supplier).filter(Supplier.user_id == user.id).all():
@@ -150,48 +167,58 @@ def import_store_csv(db: Session, user: User, csv_text: str, replace_existing: b
         return sup
 
     for row in rows:
+        sku_val = (row.get("sku") or "").strip()
+        name_val = (row.get("product_name") or "").strip()
+        sup_name = (row.get("supplier_name") or "").strip()
+        if not sku_val or not name_val or not sup_name:
+            continue
+
         primary_sup = get_or_create_supplier(
-            name=row["supplier_name"],
-            country=row["supplier_country"],
-            city=row["supplier_city"],
-            port_name=row["origin_port"],
-            lead_time_days=int(float(row.get("lead_time_days") or 18)),
-            reliability_score=float(row.get("reliability_score") or 85),
+            name=sup_name,
+            country=(row.get("supplier_country") or "").strip(),
+            city=(row.get("supplier_city") or "").strip(),
+            port_name=(row.get("origin_port") or "").strip(),
+            lead_time_days=int(_parse_number(row.get("lead_time_days"), 18)),
+            reliability_score=_parse_number(row.get("reliability_score"), 85),
             is_backup=False,
-            destination_port=row.get("destination_port") or "Los Angeles Port",
-            transit_days=int(float(row.get("transit_days") or 20)),
+            destination_port=(row.get("destination_port") or "Los Angeles Port").strip(),
+            transit_days=int(_parse_number(row.get("transit_days"), 20)),
         )
 
         backup_sup = None
         if (row.get("backup_supplier_name") or "").strip():
             backup_sup = get_or_create_supplier(
-                name=row["backup_supplier_name"],
-                country=row.get("backup_country") or "Vietnam",
-                city=row.get("backup_city") or "Ho Chi Minh City",
-                port_name=row.get("backup_port") or "Cat Lai Port",
-                lead_time_days=int(float(row.get("lead_time_days") or 18)) + 2,
+                name=(row.get("backup_supplier_name") or "").strip(),
+                country=(row.get("backup_country") or "Vietnam").strip(),
+                city=(row.get("backup_city") or "Ho Chi Minh City").strip(),
+                port_name=(row.get("backup_port") or "Cat Lai Port").strip(),
+                lead_time_days=int(_parse_number(row.get("lead_time_days"), 18)) + 2,
                 reliability_score=87.0,
                 is_backup=True,
-                destination_port=row.get("destination_port") or "Los Angeles Port",
-                transit_days=int(float(row.get("transit_days") or 20)),
+                destination_port=(row.get("destination_port") or "Los Angeles Port").strip(),
+                transit_days=int(_parse_number(row.get("transit_days"), 20)),
             )
 
         prod = Product(
             user_id=user.id,
-            sku=row["sku"].strip(),
-            name=row["product_name"].strip(),
+            sku=sku_val,
+            name=name_val,
             category=(row.get("category") or "General").strip(),
-            current_stock=max(0, int(float(row["current_stock"]))),
-            daily_sales_rate=max(0.1, float(row["daily_sales_rate"])),
-            unit_cost=max(0.1, float(row["unit_cost"])),
-            selling_price=max(0.1, float(row["selling_price"])),
-            safety_stock_days=max(0, int(float(row.get("safety_stock_days") or 10))),
+            current_stock=max(0, int(_parse_number(row.get("current_stock"), 0))),
+            daily_sales_rate=max(0.1, _parse_number(row.get("daily_sales_rate"), 1.0)),
+            unit_cost=max(0.1, _parse_number(row.get("unit_cost"), 1.0)),
+            selling_price=max(0.1, _parse_number(row.get("selling_price"), 5.0)),
+            safety_stock_days=max(0, int(_parse_number(row.get("safety_stock_days"), 10))),
             primary_supplier_id=primary_sup.id,
             backup_supplier_id=backup_sup.id if backup_sup else None,
             warehouse_name=(row.get("warehouse_name") or "US West Fulfillment Hub").strip(),
         )
         db.add(prod)
         created_products += 1
+
+    if created_products == 0:
+        db.rollback()
+        raise ValueError("No valid product rows found in CSV.")
 
     db.commit()
     return {

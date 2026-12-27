@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw } from "lucide-react";
+import { Lock, RefreshCw } from "lucide-react";
 import AppShell, { pushToast } from "@/components/AppShell";
-import { apiFetch, categoryLabel } from "@/lib/api";
+import { apiFetch, categoryLabel, getStoredUser, isDemoUser } from "@/lib/api";
 
 export default function LiveRadarPage() {
   const router = useRouter();
+  const [isDemo, setIsDemo] = useState(false);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,6 +38,7 @@ export default function LiveRadarPage() {
   };
 
   useEffect(() => {
+    setIsDemo(isDemoUser(getStoredUser()));
     loadAlerts();
     const onScopeChange = () => loadAlerts();
     window.addEventListener("resilience-scope-changed", onScopeChange);
@@ -59,6 +61,10 @@ export default function LiveRadarPage() {
 
   const handleClassifyHeadline = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemo) {
+      pushToast("Adding custom headlines is disabled in Demo mode. Create a free account to add custom signals.", "info");
+      return;
+    }
     if (!headline.trim()) return;
     setClassifying(true);
     try {
@@ -77,9 +83,17 @@ export default function LiveRadarPage() {
   };
 
   const handleDismiss = async (id: number) => {
-    await apiFetch(`/api/radar/alerts/${id}/dismiss`, { method: "PATCH" });
-    pushToast("Alert dismissed.", "info");
-    await loadAlerts();
+    if (isDemo) {
+      pushToast("Dismissing alerts is disabled in Demo mode.", "info");
+      return;
+    }
+    try {
+      await apiFetch(`/api/radar/alerts/${id}/dismiss`, { method: "PATCH" });
+      pushToast("Alert dismissed.", "info");
+      await loadAlerts();
+    } catch (err: any) {
+      pushToast(err.message || "Could not dismiss alert.", "error");
+    }
   };
 
   const activeAlerts = alerts.filter((a) => a.is_active);
@@ -110,10 +124,15 @@ export default function LiveRadarPage() {
             <input
               type="text"
               required
+              disabled={isDemo}
               value={headline}
               onChange={(e) => setHeadline(e.target.value)}
-              placeholder='Paste a news headline (e.g. "Port workers strike slows terminal loading")'
-              className="lg:col-span-6 px-3 py-2 rounded-md bg-black border border-zinc-800 text-white text-xs focus:outline-none focus:border-zinc-500"
+              placeholder={
+                isDemo
+                  ? "Custom headline scoring is locked in Demo mode"
+                  : 'Paste a news headline (e.g. "Port workers strike slows terminal loading")'
+              }
+              className="lg:col-span-6 px-3 py-2 rounded-md bg-black border border-zinc-800 text-white text-xs focus:outline-none focus:border-zinc-500 disabled:text-zinc-600 disabled:cursor-not-allowed"
             />
             <select
               value={region}
@@ -154,9 +173,10 @@ export default function LiveRadarPage() {
             </select>
             <button
               type="submit"
-              disabled={classifying || suppliers.length === 0}
-              className="lg:col-span-2 px-3.5 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white font-medium text-xs transition-colors disabled:opacity-40"
+              disabled={isDemo || classifying || suppliers.length === 0}
+              className="lg:col-span-2 px-3.5 py-2 rounded-md bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 hover:text-white font-medium text-xs transition-colors disabled:opacity-40 inline-flex items-center justify-center gap-1.5"
             >
+              {isDemo && <Lock className="w-3 h-3" />}
               {classifying ? "Scoring..." : "Classify & Add"}
             </button>
           </div>
@@ -215,12 +235,14 @@ export default function LiveRadarPage() {
                     >
                       Simulate Impact
                     </button>
-                    <button
-                      onClick={() => handleDismiss(a.id)}
-                      className="px-3 py-1.5 rounded-md bg-black border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs transition-colors"
-                    >
-                      Dismiss
-                    </button>
+                    {!isDemo && (
+                      <button
+                        onClick={() => handleDismiss(a.id)}
+                        className="px-3 py-1.5 rounded-md bg-black border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs transition-colors"
+                      >
+                        Dismiss
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

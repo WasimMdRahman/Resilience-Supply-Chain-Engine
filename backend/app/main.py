@@ -1,6 +1,7 @@
 """Resilience OS FastAPI Application — Locked v1 Backend."""
 
 from collections import defaultdict
+from datetime import datetime, timezone
 import json
 import time
 from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
@@ -74,7 +75,8 @@ def _reject_if_demo(user: User, action_desc: str = "modify store data"):
 
 
 def _check_auth_rate_limit(request: Request):
-    ip = request.client.host if request.client else "unknown"
+    forwarded = request.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
     now = time.time()
     window = [t for t in _AUTH_ATTEMPTS[ip] if now - t < 300]
     if len(window) >= 15:
@@ -172,6 +174,10 @@ def demo_login(db: Session = Depends(get_db)):
         db.commit()
         db.refresh(user)
         seed_demo_store(db, user)
+    else:
+        # Self-heal demo workspace if it was ever cleared prior to read-only lock
+        if db.query(Product).filter(Product.user_id == user.id).count() == 0:
+            seed_demo_store(db, user)
 
     token = create_access_token(user.id, user.email)
     return AuthResponse(access_token=token, user=_serialize_user(user))
@@ -258,6 +264,7 @@ def load_demo(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _reject_if_demo(user, "reload or overwrite store data")
     # Protect real user data from accidental overwrite unless explicitly confirmed (force=true)
     existing_products = db.query(Product).filter(Product.user_id == user.id).all()
     has_real_data = any(p.sku not in DEMO_SKUS for p in existing_products)
@@ -624,6 +631,7 @@ def classify_custom_headline(
     db: Session = Depends(get_db),
 ):
     """Lets users paste any real news headline and let our local AI classify & score it ($0 API)."""
+    _reject_if_demo(user, "add custom headlines to the radar")
     cls = ml_service.classify_headline(req.headline)
     alert = DisruptionAlert(
         user_id=user.id,
@@ -645,6 +653,7 @@ def classify_custom_headline(
 
 @app.patch("/api/radar/alerts/{alert_id}/dismiss")
 def dismiss_alert(alert_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _reject_if_demo(user, "dismiss demo alerts")
     alert = db.query(DisruptionAlert).filter(DisruptionAlert.id == alert_id, DisruptionAlert.user_id == user.id).first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found.")
@@ -718,6 +727,28 @@ def approve_playbook(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    if _is_demo_user(user):
+        # Return interactive approval preview without polluting shared demo DB
+        return PlaybookOut(
+            id=0,
+            simulation_id=req.simulation_id,
+            playbook_title=req.playbook_title,
+            strategy_type=req.strategy_type,
+            extra_cost=req.extra_cost,
+            days_saved=req.days_saved,
+            profit_protected=req.profit_protected,
+            action_steps=req.action_steps,
+            status="approved",
+            approved_at=datetime.now(timezone.utc),
+        )
+    if req.simulation_id is not None:
+        sim = (
+            db.query(SimulationRun)
+            .filter(SimulationRun.id == req.simulation_id, SimulationRun.user_id == user.id)
+            .first()
+        )
+        if not sim:
+            raise HTTPException(status_code=404, detail="Simulation run not found in your workspace.")
     pb = ApprovedPlaybook(
         user_id=user.id,
         simulation_id=req.simulation_id,
