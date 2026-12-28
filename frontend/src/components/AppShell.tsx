@@ -24,7 +24,6 @@ import {
   updateStoredUser,
   User,
 } from "@/lib/api";
-import OperationsCopilotWidget from "@/components/OperationsCopilotWidget";
 
 const SUPPORTED_COUNTRIES = [
   "India",
@@ -337,7 +336,7 @@ export default function AppShell({
 
       {/* Floating Monochrome Toast */}
       {toast && (
-        <div className="fixed bottom-20 right-6 z-50 max-w-sm px-4 py-2.5 rounded-md bg-[#0A0A0A] border border-zinc-800 shadow-2xl text-xs text-zinc-100 flex items-center gap-3">
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm px-4 py-2.5 rounded-md bg-[#0A0A0A] border border-zinc-800 shadow-2xl text-xs text-zinc-100 flex items-center gap-3">
           <span
             className={`w-1.5 h-1.5 rounded-full shrink-0 ${
               toast.variant === "error"
@@ -353,9 +352,6 @@ export default function AppShell({
           </button>
         </div>
       )}
-
-      {/* Bottom-Right Floating Operations Copilot */}
-      <OperationsCopilotWidget />
     </div>
   );
 }
