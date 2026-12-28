@@ -42,20 +42,29 @@ async def _call_cloudflare_slm(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=18.0) as client:
+        async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(url, headers=headers, json=payload)
             if resp.status_code != 200:
-                return None, "Deterministic Template Fallback (SLM quota/API unavailable)"
+                err_snippet = ""
+                try:
+                    errs = resp.json().get("errors") or []
+                    if errs:
+                        err_snippet = errs[0].get("message", "")[:120]
+                except Exception:
+                    err_snippet = resp.text[:120]
+                print(f"[SLM ERROR] Cloudflare HTTP {resp.status_code}: {err_snippet}")
+                return None, f"Fallback (CF HTTP {resp.status_code}: {err_snippet or 'check Workers AI token permissions'})"
             data = resp.json()
             result = data.get("result") or {}
             text = (result.get("response") or "").strip()
             if text:
                 short_model = CF_SLM_MODEL.split("/")[-1]
                 return text, f"Cloudflare Workers AI ({short_model})"
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[SLM EXCEPTION] {exc}")
+        return None, f"Fallback (SLM exception: {type(exc).__name__})"
 
-    return None, "Deterministic Template Fallback (SLM timeout)"
+    return None, "Fallback (empty SLM response)"
 
 
 async def draft_supplier_email(

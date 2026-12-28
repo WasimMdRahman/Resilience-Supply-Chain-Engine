@@ -860,11 +860,35 @@ async def operations_copilot(
 ):
     _check_slm_rate_limit(request)
     overview = dashboard_overview(user=user, db=db)
+    suppliers = db.query(Supplier).filter(Supplier.user_id == user.id).all()
+    routes = db.query(ShippingRoute).filter(ShippingRoute.user_id == user.id).all()
+    products = db.query(Product).filter(Product.user_id == user.id).all()
+    sup_by_id = {s.id: s for s in suppliers}
+    route_by_sup = {r.supplier_id: r for r in routes}
+
+    product_catalog = []
+    for p in products[:15]:
+        sup = sup_by_id.get(p.primary_supplier_id)
+        rt = route_by_sup.get(p.primary_supplier_id)
+        product_catalog.append({
+            "sku": p.sku,
+            "name": p.name,
+            "stock": p.current_stock,
+            "daily_sales": p.daily_sales_rate,
+            "days_left": round(p.current_stock / max(0.1, p.daily_sales_rate), 1),
+            "price": p.selling_price,
+            "supplier": sup.name if sup else "Unknown",
+            "factory_city": f"{sup.city}, {sup.country}" if sup else "Unknown",
+            "route": f"{rt.origin_port} -> {rt.destination_port} ({rt.transport_mode}, {rt.transit_days}d)" if rt else "Unknown",
+            "warehouse": p.warehouse_name,
+        })
+
     compact_facts = {
         "store_name": overview.get("store_name"),
         "operation_scope": getattr(user, "operation_scope", "global") or "global",
         "operation_country": getattr(user, "operation_country", None),
         "kpis": overview.get("kpis"),
+        "products": product_catalog,
         "urgent_products": overview.get("urgent_products", [])[:5],
         "top_alerts": [
             {
@@ -890,3 +914,15 @@ async def operations_copilot(
         compact_facts,
         history=req.history,
     )
+
+
+@app.get("/api/ai/health")
+async def ai_slm_health():
+    """Quick live diagnostic to verify Cloudflare Workers AI token & model connectivity."""
+    from .slm_engine import _call_cloudflare_slm
+    text, engine = await _call_cloudflare_slm(
+        "Reply with exactly OK.",
+        "Ping",
+        max_tokens=10,
+    )
+    return {"live_slm_active": bool(text), "engine": engine}
