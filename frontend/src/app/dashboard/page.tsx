@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Package, RefreshCw, Send, Terminal, Trash2 } from "lucide-react";
+import { Package, RefreshCw, Trash2 } from "lucide-react";
 import AppShell, { pushToast } from "@/components/AppShell";
 import SupplyChainVisuals from "@/components/SupplyChainVisuals";
 import { apiFetch, categoryLabel, formatMoney, getStoredUser, isDemoUser } from "@/lib/api";
@@ -17,9 +17,6 @@ export default function DashboardPage() {
   const [clearing, setClearing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [isDemo, setIsDemo] = useState(false);
-  const [copilotQuery, setCopilotQuery] = useState("");
-  const [copilotLoading, setCopilotLoading] = useState(false);
-  const [copilotReply, setCopilotReply] = useState<{ answer: string; engine: string } | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -72,24 +69,6 @@ export default function DashboardPage() {
       pushToast(err.message || "Could not clear demo data.", "error");
     } finally {
       setClearing(false);
-    }
-  };
-
-  const askCopilot = async (customQuestion?: string) => {
-    const q = (customQuestion ?? copilotQuery).trim();
-    if (!q) return;
-    if (customQuestion) setCopilotQuery(customQuestion);
-    setCopilotLoading(true);
-    try {
-      const res = await apiFetch<{ answer: string; engine: string }>("/api/ai/copilot", {
-        method: "POST",
-        body: JSON.stringify({ question: q }),
-      });
-      setCopilotReply(res);
-    } catch (err: any) {
-      pushToast(err.message || "Operations Copilot could not respond.", "error");
-    } finally {
-      setCopilotLoading(false);
     }
   };
 
@@ -438,71 +417,6 @@ export default function DashboardPage() {
               </div>
             </div>
           </div>
-
-          {/* Operations Copilot (Hybrid XGBoost + Cloudflare Workers AI SLM) */}
-          <section className="rounded-lg bg-[#0A0A0A] border border-zinc-800/90 p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Terminal className="w-3.5 h-3.5 text-zinc-400" />
-                <h2 className="text-xs font-semibold text-white">Operations Copilot</h2>
-                <span className="text-[10px] font-mono text-zinc-500">
-                  XGBoost + SLM (Grounded in live telemetry)
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  "Which SKU needs urgent action?",
-                  "Summarize my biggest disruption risk",
-                  "How do I protect margins this week?",
-                ].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    disabled={copilotLoading}
-                    onClick={() => askCopilot(preset)}
-                    className="px-2.5 py-1 rounded bg-black border border-zinc-800 hover:border-zinc-600 text-[11px] text-zinc-400 hover:text-white transition-colors"
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                askCopilot();
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                type="text"
-                value={copilotQuery}
-                onChange={(e) => setCopilotQuery(e.target.value)}
-                placeholder="Ask a question about your exposed SKUs, alerts, or recovery priorities..."
-                className="flex-1 px-3 py-2 rounded-md bg-black border border-zinc-800 text-xs text-white focus:outline-none focus:border-zinc-500"
-              />
-              <button
-                type="submit"
-                disabled={copilotLoading || !copilotQuery.trim()}
-                className="px-3.5 py-2 rounded-md bg-white hover:bg-zinc-200 disabled:bg-zinc-900 disabled:text-zinc-600 disabled:border disabled:border-zinc-800 text-black font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 transition-colors"
-              >
-                <Send className="w-3 h-3" />
-                {copilotLoading ? "Analyzing..." : "Ask"}
-              </button>
-            </form>
-
-            {copilotReply && (
-              <div className="p-4 rounded-md bg-black border border-zinc-900 space-y-2">
-                <div className="text-xs text-zinc-200 whitespace-pre-wrap leading-relaxed">
-                  {copilotReply.answer}
-                </div>
-                <div className="text-[10px] font-mono text-zinc-600">
-                  Engine: {copilotReply.engine}
-                </div>
-              </div>
-            )}
-          </section>
 
           {/* Embedded Geographic World Map + Dependency Topology */}
           <SupplyChainVisuals refreshKey={refreshKey} />

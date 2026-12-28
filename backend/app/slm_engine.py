@@ -15,6 +15,7 @@ async def _call_cloudflare_slm(
     system_prompt: str,
     user_prompt: str,
     max_tokens: int = 340,
+    history: list[dict[str, str]] | None = None,
 ) -> tuple[str | None, str]:
     """Calls Cloudflare Workers AI REST API. Returns (text, engine_label) or (None, fallback_label)."""
     if not CF_ACCOUNT_ID or not CF_API_TOKEN:
@@ -25,11 +26,17 @@ async def _call_cloudflare_slm(
         "Authorization": f"Bearer {CF_API_TOKEN}",
         "Content-Type": "application/json",
     }
+    messages = [{"role": "system", "content": system_prompt}]
+    if history:
+        for turn in history[-4:]:
+            role = turn.get("role")
+            content = (turn.get("content") or "").strip()
+            if role in ("user", "assistant") and content:
+                messages.append({"role": role, "content": content[:500]})
+    messages.append({"role": "user", "content": user_prompt})
+
     payload = {
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
+        "messages": messages,
         "max_tokens": max_tokens,
         "temperature": 0.2,
     }
@@ -119,20 +126,29 @@ async def draft_supplier_email(
     return {"subject": subject, "body": fallback_body, "engine": engine}
 
 
-async def answer_copilot_question(question: str, workspace_facts: dict) -> dict:
+async def answer_copilot_question(
+    question: str,
+    workspace_facts: dict,
+    history: list[dict[str, str]] | None = None,
+) -> dict:
     """Answers an executive operations question grounded strictly in workspace KPIs, alerts, and ML outputs."""
     system_prompt = (
-        "You are the Resilience OS Operations Copilot for an e-commerce supply chain team. "
-        "CRITICAL RULE: Answer in 3 to 5 concise sentences or bullet points using ONLY the verified numbers in the workspace JSON below. "
-        "Never hallucinate SKUs, suppliers, or dollar amounts not present in the JSON. "
-        "If the workspace has no products yet, instruct the user to connect Shopify, Google Sheets, or CSV in Inventory & Sync."
-    )
-    user_prompt = (
-        f"Workspace Telemetry JSON:\n{json.dumps(workspace_facts, indent=2)}\n\n"
-        f"User Question: {question}"
+        "You are the Resilience OS Operations Copilot. "
+        "STRICT SCOPE RULES:\n"
+        "1. Only answer questions about the user's supply chain, inventory SKUs, suppliers, shipping hubs, disruption alerts, simulations, recovery plans, or Resilience OS features.\n"
+        "2. If asked your name or who you are, reply briefly: 'I am the Resilience OS Operations Copilot.'\n"
+        "3. If the user asks ANY off-topic or general-knowledge question unrelated to their business or supply chain (for example geography trivia, cities not in their store, politics, weather outside their suppliers, coding, personal chat), reply ONLY with: "
+        "'I can only help with your Resilience OS supply chain, inventory, alerts, and recovery plans.'\n"
+        "4. Use ONLY the verified numbers in the Workspace Telemetry JSON below. Never invent SKUs, suppliers, or dollar figures. Keep replies concise (2 to 4 short sentences or bullets).\n\n"
+        f"Workspace Telemetry JSON:\n{json.dumps(workspace_facts)}"
     )
 
-    slm_text, engine = await _call_cloudflare_slm(system_prompt, user_prompt, max_tokens=280)
+    slm_text, engine = await _call_cloudflare_slm(
+        system_prompt,
+        question,
+        max_tokens=260,
+        history=history,
+    )
 
     if slm_text:
         return {"answer": slm_text, "engine": engine}

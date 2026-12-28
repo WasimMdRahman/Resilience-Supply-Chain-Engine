@@ -230,4 +230,5 @@ class DraftEmailRequest(BaseModel):
 
 
 class CopilotQuestionRequest(BaseModel):
-    question: str = Field(min_length=3, max_length=400)
+    question: str = Field(min_length=1, max_length=400)
+    history: Optional[List[dict[str, str]]] = None

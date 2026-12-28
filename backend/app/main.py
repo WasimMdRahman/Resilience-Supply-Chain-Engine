@@ -885,4 +885,8 @@ async def operations_copilot(
             for s in overview.get("recent_simulations", [])[:2]
         ],
     }
-    return await answer_copilot_question(req.question.strip(), compact_facts)
+    return await answer_copilot_question(
+        req.question.strip(),
+        compact_facts,
+        history=req.history,
+    )
