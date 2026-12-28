@@ -27,3 +27,8 @@ ALLOWED_ORIGINS = [
     for origin in FRONTEND_ORIGIN.split(",")
     if origin.strip()
 ] + ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+# Cloudflare Workers AI (Optional Hybrid SLM Layer — $0/mo free tier: 10,000 Neurons/day)
+CF_ACCOUNT_ID = os.getenv("CF_ACCOUNT_ID", "").strip()
+CF_API_TOKEN = os.getenv("CF_API_TOKEN", "").strip()
+CF_SLM_MODEL = os.getenv("CF_SLM_MODEL", "@cf/meta/llama-3.2-3b-instruct").strip()

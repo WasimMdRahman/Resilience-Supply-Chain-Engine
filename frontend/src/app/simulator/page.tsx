@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Check, Copy, Download, Play } from "lucide-react";
+import { Check, Copy, Download, Mail, Play, X } from "lucide-react";
 import AppShell, { pushToast } from "@/components/AppShell";
 import { apiFetch, formatMoney } from "@/lib/api";
 
@@ -29,6 +29,9 @@ function SimulatorContent() {
   const [approvedIds, setApprovedIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [savedPlaybooks, setSavedPlaybooks] = useState<any[]>([]);
+  const [draftingStrategy, setDraftingStrategy] = useState<string | null>(null);
+  const [emailDraft, setEmailDraft] = useState<{ subject: string; body: string; engine: string } | null>(null);
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   const loadPlaybooks = async () => {
     try {
@@ -194,6 +197,41 @@ function SimulatorContent() {
     a.download = `recovery-brief-${pb.strategy_type}.md`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleDraftEmail = async (pb: any) => {
+    if (!result?.id) return;
+    setDraftingStrategy(pb.strategy_type);
+    setCopiedEmail(false);
+    try {
+      const res = await apiFetch<{ subject: string; body: string; engine: string }>(
+        "/api/ai/draft-email",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            simulation_id: result.id,
+            strategy_type: pb.strategy_type,
+          }),
+        }
+      );
+      setEmailDraft(res);
+    } catch (err: any) {
+      pushToast(err.message || "Could not generate supplier email.", "error");
+    } finally {
+      setDraftingStrategy(null);
+    }
+  };
+
+  const copyEmailDraft = async () => {
+    if (!emailDraft) return;
+    try {
+      await navigator.clipboard.writeText(`Subject: ${emailDraft.subject}\n\n${emailDraft.body}`);
+      setCopiedEmail(true);
+      pushToast("Supplier email copied to clipboard.", "success");
+      setTimeout(() => setCopiedEmail(false), 2000);
+    } catch {
+      pushToast("Could not copy email.", "error");
+    }
   };
 
   return (
@@ -456,6 +494,15 @@ function SimulatorContent() {
                           {isApproved ? "Approved" : "Approve Plan"}
                         </button>
                         <button
+                          onClick={() => handleDraftEmail(pb)}
+                          disabled={draftingStrategy === pb.strategy_type}
+                          title="Draft supplier email using Hybrid XGBoost + SLM"
+                          className="px-3 py-2 rounded-md bg-black border border-zinc-800 hover:border-zinc-600 text-zinc-300 hover:text-white text-xs inline-flex items-center gap-1.5"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          {draftingStrategy === pb.strategy_type ? "Drafting..." : "Draft Email"}
+                        </button>
+                        <button
                           onClick={() => copyBrief(pb)}
                           title="Copy Markdown brief"
                           className="px-3 py-2 rounded-md bg-black border border-zinc-800 hover:border-zinc-600 text-zinc-400 hover:text-white text-xs inline-flex items-center gap-1"
@@ -552,6 +599,58 @@ function SimulatorContent() {
           </section>
         )}
       </div>
+
+      {/* Supplier Email Draft Modal (Hybrid XGBoost + Cloudflare Workers AI SLM) */}
+      {emailDraft && (
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-xl rounded-lg bg-[#0A0A0A] border border-zinc-800 overflow-hidden shadow-2xl">
+            <div className="px-5 py-4 border-b border-zinc-800/90 flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white">Supplier Action Email Draft</h3>
+                <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                  Grounded in XGBoost numbers · {emailDraft.engine}
+                </div>
+              </div>
+              <button
+                onClick={() => setEmailDraft(null)}
+                className="p-1 text-zinc-500 hover:text-white"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">Subject</div>
+                <div className="px-3 py-2 rounded-md bg-black border border-zinc-900 text-xs text-white font-medium">
+                  {emailDraft.subject}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">Message Body</div>
+                <pre className="p-3.5 rounded-md bg-black border border-zinc-900 text-xs text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed max-h-72 overflow-y-auto">
+                  {emailDraft.body}
+                </pre>
+              </div>
+            </div>
+            <div className="px-5 py-3.5 border-t border-zinc-900 flex items-center justify-end gap-2">
+              <button
+                onClick={() => setEmailDraft(null)}
+                className="px-3.5 py-2 rounded-md bg-black border border-zinc-800 text-xs text-zinc-300 hover:text-white"
+              >
+                Close
+              </button>
+              <button
+                onClick={copyEmailDraft}
+                className="px-4 py-2 rounded-md bg-white hover:bg-zinc-200 text-black font-semibold text-xs inline-flex items-center gap-1.5"
+              >
+                {copiedEmail ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedEmail ? "Copied" : "Copy Email"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

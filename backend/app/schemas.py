@@ -221,3 +221,13 @@ class ShopifySyncRequest(BaseModel):
     default_city: str = "Shenzhen"
     default_port: str = "Yantian Port"
     replace_existing: bool = False
+
+
+# --- Hybrid SLM (Cloudflare Workers AI) ---
+class DraftEmailRequest(BaseModel):
+    simulation_id: int
+    strategy_type: str = Field(min_length=2, max_length=64)
+
+
+class CopilotQuestionRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=400)

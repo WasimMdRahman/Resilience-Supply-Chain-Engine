@@ -25,7 +25,9 @@ from .schemas import (
     ApprovePlaybookRequest,
     AuthResponse,
     ChangePasswordRequest,
+    CopilotQuestionRequest,
     CustomHeadlineClassifyRequest,
+    DraftEmailRequest,
     GoogleSheetsSyncRequest,
     LoginRequest,
     OperationModeUpdate,
@@ -44,10 +46,12 @@ from .schemas import (
     WipeDataRequest,
 )
 from .simulator_engine import run_simulation
+from .slm_engine import answer_copilot_question, draft_supplier_email
 
 DEMO_EMAIL = "demo@resilienceos.app"
 MAX_CSV_BYTES = 2 * 1024 * 1024  # 2 MB safety cap
 _AUTH_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
+_SLM_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
 
 
 def _is_demo_user(user: User) -> bool:
@@ -83,6 +87,17 @@ def _check_auth_rate_limit(request: Request):
         raise HTTPException(status_code=429, detail="Too many authentication attempts. Please wait 5 minutes.")
     window.append(now)
     _AUTH_ATTEMPTS[ip] = window
+
+
+def _check_slm_rate_limit(request: Request):
+    forwarded = request.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
+    now = time.time()
+    window = [t for t in _SLM_ATTEMPTS[ip] if now - t < 600]
+    if len(window) >= 12:
+        raise HTTPException(status_code=429, detail="AI copilot rate limit reached. Please wait a few minutes.")
+    window.append(now)
+    _SLM_ATTEMPTS[ip] = window
 
 Base.metadata.create_all(bind=engine)
 
@@ -800,3 +815,74 @@ def list_playbooks(user: User = Depends(get_current_user), db: Session = Depends
         )
         for pb in pbs
     ]
+
+
+# ==========================
+# 6. HYBRID SLM COPILOT (CLOUDFLARE WORKERS AI)
+# ==========================
+@app.post("/api/ai/draft-email")
+async def generate_supplier_email(
+    req: DraftEmailRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _check_slm_rate_limit(request)
+    sim = (
+        db.query(SimulationRun)
+        .filter(SimulationRun.id == req.simulation_id, SimulationRun.user_id == user.id)
+        .first()
+    )
+    if not sim:
+        raise HTTPException(status_code=404, detail="Simulation not found in your workspace.")
+
+    details = json.loads(sim.result_json)
+    playbooks = details.get("playbooks") or []
+    playbook = next((p for p in playbooks if p.get("strategy_type") == req.strategy_type), None)
+    if not playbook:
+        raise HTTPException(status_code=404, detail="Recovery playbook not found for this simulation.")
+
+    return await draft_supplier_email(
+        store_name=user.store_name,
+        sim_name=sim.name,
+        predicted_delay_days=sim.predicted_delay_days,
+        affected_skus=details.get("affected_skus") or [],
+        playbook=playbook,
+    )
+
+
+@app.post("/api/ai/copilot")
+async def operations_copilot(
+    req: CopilotQuestionRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _check_slm_rate_limit(request)
+    overview = dashboard_overview(user=user, db=db)
+    compact_facts = {
+        "store_name": overview.get("store_name"),
+        "operation_scope": getattr(user, "operation_scope", "global") or "global",
+        "operation_country": getattr(user, "operation_country", None),
+        "kpis": overview.get("kpis"),
+        "urgent_products": overview.get("urgent_products", [])[:5],
+        "top_alerts": [
+            {
+                "title": a.get("title"),
+                "region": a.get("region"),
+                "port": a.get("port_name"),
+                "severity": a.get("severity"),
+                "category": a.get("category"),
+            }
+            for a in overview.get("top_alerts", [])[:4]
+        ],
+        "recent_simulations": [
+            {
+                "name": s.get("name"),
+                "predicted_delay_days": s.get("predicted_delay_days"),
+                "revenue_at_risk": s.get("total_revenue_at_risk"),
+            }
+            for s in overview.get("recent_simulations", [])[:2]
+        ],
+    }
+    return await answer_copilot_question(req.question.strip(), compact_facts)
